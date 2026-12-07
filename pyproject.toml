@@ -1,0 +1,23 @@
+[project]
+name = "local-coding-assistant"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+dependencies = ["fastapi", "uvicorn", "pydantic", "pydantic-settings", "httpx", "psutil"]
+
+[dependency-groups]
+dev = ["ruff", "mypy", "pytest", "pytest-asyncio", "types-psutil"]
+
+[build-system]
+requires = ["hatchling==1.29.0"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/eaep"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+markers = ["integration: requires real local Ollama"]
+
+[tool.mypy]
+strict = true

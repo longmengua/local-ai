@@ -1,0 +1,18 @@
+name: eaep-open-webui
+services:
+  open-webui:
+    image: ghcr.io/open-webui/open-webui:v0.13.5-slim@sha256:f5c36d2d6c39fa6dac100ef6907d741b9571ab3d7be2368a06fa6fc13c35e25f
+    platform: linux/amd64
+    ports:
+      - "127.0.0.1:3000:8080"
+    environment:
+      OLLAMA_BASE_URL: http://host.docker.internal:11434
+      ENABLE_OLLAMA_API: "true"
+      ENABLE_OPENAI_API: "false"
+      OFFLINE_MODE: "true"
+      ENABLE_WEB_SEARCH: "false"
+      ENABLE_PERSISTENT_CONFIG: "false"
+      WEBUI_AUTH: "false"
+    volumes:
+      - ../.runtime/open-webui-data:/app/backend/data
+    restart: "no"
