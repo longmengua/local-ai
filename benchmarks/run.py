@@ -32,6 +32,8 @@ CASES = {
 
 
 class Sampler:
+    """定期取樣與記錄觀測峰值，避免阻塞串流量測的主執行緒。"""
+
     def __init__(self):
         self.stop = threading.Event()
         self.peak = {}
@@ -72,8 +74,10 @@ def rate(count, ns):
 
 
 def trial(client, model, context, prompt, criteria):
+    """執行一次本機生成，從實測時間與 Ollama 統計組出可比較的一列。"""
     started = time.perf_counter()
     answer = []
+    # 收到 headers 和開始看到模型文字是兩個時間點，TTFT 使用後者。
     first = None
     final = None
     body = {"model": model, "messages": [{"role": "user", "content": prompt}],
@@ -120,6 +124,7 @@ def trial(client, model, context, prompt, criteria):
 
 
 def summary(rows):
+    """依成功樣本計算速度與延遲，並保留失敗計數供比較。"""
     good = [row for row in rows if row["status"] == "PASS"]
     result = {"runs": len(rows), "criterion_pass_rate": (
         sum(row["criteria_pass"] for row in good) / len(rows) if rows else None),
@@ -160,6 +165,7 @@ def main():
                     break
                 for name, (prompt, criteria) in CASES.items():
                     for index in range(options.repeats):
+                        # 先卸載權重測 cold，再保持模型已載入測 warm。
                         unload = client.post("/api/generate", json={"model": model, "keep_alive": 0})
                         unload.raise_for_status()
                         for start in ("cold", "warm"):

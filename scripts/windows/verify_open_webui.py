@@ -18,6 +18,7 @@ def main():
         config = client.get("/api/config").raise_for_status().json()
         assert config["version"] == "0.13.5"
         assert config["features"]["auth"] is False
+        # 目前為 loopback 單人模式。這裡取得臨時 session token 供後續 API 驗證。
         session = client.post("/api/v1/auths/signin", json={
             "email": "eaep-smoke@example.com", "password": "synthetic-single-user-check",
         }).raise_for_status().json()

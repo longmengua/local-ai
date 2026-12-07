@@ -4,7 +4,13 @@
 
 日常聊天使用 Docker 部署的 [Open WebUI](http://127.0.0.1:3000/)，它連到 Windows 原生 Ollama。見 [Docker 對接操作](docs/OPEN_WEBUI_DOCKER.md)。FastAPI 研發與測試見 [Windows 原生安裝及驗證](docs/WINDOWS_NATIVE.md)。搬到其他電腦請看 [專案搬遷與 Git](docs/PORTABILITY.md)。下方是 Ubuntu 路線。
 
-## 安裝及執行
+## 從教材開始
+
+- [實作教材](docs/COURSE.md) 從 Windows、Docker 與 Ollama 的分工，走到 API、串流、測試與效能。
+- [動手實驗](docs/LABS.md) 提供可執行指令、觀察點與驗收問題。沒有 GPU 時可先做單元和安全測試。
+- [AI Engineering 學習筆記](docs/AI_ENGINEERING_LEARNING_NOTES.md) 對照 Java／Spring Boot 技術棧。
+
+## Ubuntu 選修環境
 
 1. Windows 執行 `scripts/windows/check_environment.ps1`。取得核准後用 `scripts/windows/setup_wsl.ps1 -Apply` 安裝缺少的 Ubuntu。首次啟動建立 Linux 使用者。
 2. 把專案複製到 Ubuntu 的 `~/projects/local-coding-assistant`，在專案根目錄執行 `bash scripts/linux/check_environment.sh` 及 `bash scripts/linux/setup_project.sh --apply`。

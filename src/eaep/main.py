@@ -1,3 +1,5 @@
+"""開發用 Gateway：驗證請求、呼叫本機模型並輸出可追蹤的結果。"""
+
 import asyncio
 import json
 import logging
@@ -26,6 +28,8 @@ logger = logging.getLogger("eaep")
 
 @dataclass
 class Metrics:
+    """程序內統計。重啟歸零，多個 worker 也各自維護一份。"""
+
     completed: int = 0
     errors: int = 0
     prompt_tokens: int = 0
@@ -38,6 +42,7 @@ class Metrics:
         self.completed += 1
         self.prompt_tokens += int(data.get("prompt_eval_count", 0))
         output = int(data.get("eval_count", 0))
+        # Ollama 的生成時間以奈秒計算，與整體 HTTP 請求時間分開。
         duration = int(data.get("eval_duration", 0))
         self.output_tokens += output
         self.last_output_tokens_per_second = output * 1e9 / duration if duration > 0 else 0
@@ -46,6 +51,7 @@ class Metrics:
 
 
 def upstream_error(error: Exception) -> HTTPException:
+    """轉換上游錯誤，避免把模型伺服器細節或輸入帶回瀏覽器。"""
     if isinstance(error, ModelUnavailable):
         return HTTPException(404, "Local model unavailable")
     if isinstance(error, (TimeoutError, httpx.TimeoutException)):
@@ -54,6 +60,7 @@ def upstream_error(error: Exception) -> HTTPException:
 
 
 def create_app(settings: Settings | None = None, provider: Provider | None = None) -> FastAPI:
+    """建立 app。測試可傳入假 Provider，以隔開 HTTP 與 GPU 依賴。"""
     settings = settings or Settings()
     limit = asyncio.Semaphore(settings.concurrency)
     metrics = Metrics()
@@ -64,15 +71,18 @@ def create_app(settings: Settings | None = None, provider: Provider | None = Non
             app.state.provider = provider
             yield
             return
+        # 讓整個 app 重用 HTTP client。lifespan 結束時釋放連線池。
         async with Ollama.connection(settings.timeout) as ollama:
             app.state.provider = ollama
             yield
 
     app = FastAPI(title="Local Coding Assistant", lifespan=lifespan, docs_url=None, redoc_url=None)
+    # Host 檢查與 Uvicorn 的監聽位址互補，各自處理不同層的限制。
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request: Request, error: RequestValidationError) -> JSONResponse:
+        # Pydantic 原始錯誤可能包含不合法輸入的值。
         return JSONResponse({"detail": "Invalid request"}, status_code=422)
 
     @app.middleware("http")
@@ -80,6 +90,7 @@ def create_app(settings: Settings | None = None, provider: Provider | None = Non
         incoming = request.headers.get("x-request-id", "")
         identifier = incoming if re.fullmatch(r"[0-9a-f]{32}", incoming) else uuid.uuid4().hex
         request.state.request_id = identifier
+        # CLI 請求通常沒有 Origin，瀏覽器的 POST 則限制在本機開發頁面。
         if request.method == "POST" and request.headers.get("origin") not in (
             None, "http://127.0.0.1:8000", "http://localhost:8000",
         ):
@@ -103,6 +114,7 @@ def create_app(settings: Settings | None = None, provider: Provider | None = Non
     async def gpu() -> dict[str, Any]:
         binary = shutil.which("nvidia-smi") or "/usr/lib/wsl/lib/nvidia-smi"
         try:
+            # 透過非同步 subprocess 讀 GPU 資訊，避免阻塞其他請求。
             process = await asyncio.create_subprocess_exec(
                 binary, "--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu",
                 "--format=csv,noheader,nounits", stdout=asyncio.subprocess.PIPE,
@@ -135,6 +147,7 @@ def create_app(settings: Settings | None = None, provider: Provider | None = Non
     @app.post("/api/v1/chat")
     async def chat(body: Chat, request: Request) -> dict[str, Any]:
         local: Provider = request.app.state.provider
+        # 名額用滿立即回 429，避免把推論請求堆在 API 內排隊。
         if limit.locked():
             raise HTTPException(429, "Inference busy")
         async with limit:
@@ -153,6 +166,7 @@ def create_app(settings: Settings | None = None, provider: Provider | None = Non
         local: Provider = request.app.state.provider
         if limit.locked():
             raise HTTPException(429, "Inference busy")
+        # 先取得名額再送 HTTP headers，這時仍可用 HTTP 429 表示忙碌。
         await limit.acquire()
 
         async def events() -> AsyncIterator[str]:
@@ -164,9 +178,11 @@ def create_app(settings: Settings | None = None, provider: Provider | None = Non
                             metrics.record(item, started, body.model)
                         yield f"event: {'done' if item.get('done') else 'message'}\ndata: {json.dumps(item)}\n\n"
             except (httpx.HTTPError, ValueError, TimeoutError, ModelUnavailable) as error:
+                # 串流開始後已送出 HTTP headers，改用 SSE 事件傳送錯誤。
                 metrics.errors += 1
                 yield f"event: error\ndata: {json.dumps(upstream_error(error).detail)}\n\n"
             finally:
+                # 生成器結束或在讀取時被取消，都要釋放此請求的名額。
                 limit.release()
 
         return StreamingResponse(events(), media_type="text/event-stream",

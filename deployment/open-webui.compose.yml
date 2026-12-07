@@ -1,18 +1,23 @@
 name: eaep-open-webui
 services:
   open-webui:
+    # Tag 供人閱讀，digest 鎖定同一份官方映像。Slim 介面將推論交給 Ollama。
     image: ghcr.io/open-webui/open-webui:v0.13.5-slim@sha256:f5c36d2d6c39fa6dac100ef6907d741b9571ab3d7be2368a06fa6fc13c35e25f
     platform: linux/amd64
+    # 發布 Windows loopback 的 3000 到容器的 8080。
     ports:
       - "127.0.0.1:3000:8080"
     environment:
+      # 容器的 localhost 指向它自己。這個主機名是 Docker Desktop 提供的 Windows 入口。
       OLLAMA_BASE_URL: http://host.docker.internal:11434
       ENABLE_OLLAMA_API: "true"
       ENABLE_OPENAI_API: "false"
       OFFLINE_MODE: "true"
       ENABLE_WEB_SEARCH: "false"
+      # 服務啟動時由 Compose 控制 Provider 設定。聊天資料仍由下方掛載保存。
       ENABLE_PERSISTENT_CONFIG: "false"
       WEBUI_AUTH: "false"
+    # 相對於 Compose 檔案所在的 deployment/，方便整個專案一起搬移。
     volumes:
       - ../.runtime/open-webui-data:/app/backend/data
     restart: "no"

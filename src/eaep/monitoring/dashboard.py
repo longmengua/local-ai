@@ -45,6 +45,7 @@ chat.addEventListener('submit', async event => {
       while (true) {
         const {value, done} = await reader.read();
         if (done) break;
+        // 網路區塊可能只含半個 SSE 事件，先保留到事件分隔的空行。
         buffer += value;
         let boundary;
         while ((boundary = buffer.indexOf('\n\n')) !== -1) {
@@ -57,6 +58,7 @@ chat.addEventListener('submit', async event => {
           const data = JSON.parse(payload.slice(6));
           if (eventType === 'error') throw new Error(data);
           if (eventType === 'done') completed = true;
+          // 模型文字當作純文字呈現，避免把模型內容當 HTML 解析。
           if (data.message?.content) reply.textContent += data.message.content;
         }
       }

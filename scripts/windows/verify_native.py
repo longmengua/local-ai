@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def verify_inference(client, gateway):
+    """以合成問題確認 Gateway 回覆、SSE 完成與實際 GPU 駐留。"""
     model = "qwen2.5-coder:7b"
     body = {"model": model, "messages": [
         {"role": "user", "content": "請用一個短段落說明 Python 字典如何查找鍵。"}
@@ -89,6 +90,7 @@ def main():
     if args.pull_7b and shutil.disk_usage(models.parent).free < 8 * 2**30:
         raise RuntimeError("Insufficient free space for the 7B model")
     models.mkdir(parents=True, exist_ok=True)
+    # 啟動前先探查固定埠，避免接到前一個程序而誤判成功。
     for port in (11434, 8000):
         with socket.socket() as probe:
             probe.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
@@ -134,6 +136,7 @@ def main():
             dashboard.raise_for_status()
             inference = verify_inference(client, gateway) if args.test_7b else None
         listeners = {}
+        # Ollama 模型 runner 可能另外打開本機埠，也一起檢查其綁定位址。
         for (name, _, _), process, port in zip(commands, processes, (11434, 8000), strict=True):
             own = psutil.Process(process.pid)
             addresses = {(item.laddr.ip, item.laddr.port)

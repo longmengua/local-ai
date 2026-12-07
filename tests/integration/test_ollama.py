@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 
 from eaep.main import create_app
 
+# 此組測試需要已啟動的本機 Ollama 與模型。可獨立用 pytest -m integration 執行。
 pytestmark = pytest.mark.integration
 
 

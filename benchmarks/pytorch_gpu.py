@@ -14,6 +14,7 @@ def benchmark():
         return {**result, "status": "FAIL", "reason": "CUDA unavailable"}
     result.update(name=torch.cuda.get_device_name(), capability=torch.cuda.get_device_capability(),
                   bf16_supported=torch.cuda.is_bf16_supported(), matmul={})
+    # 沿用相同尺寸和輸入，先暖機再比較各 dtype 的計算時間與誤差。
     size = 1024
     cpu_input = torch.rand(size, size)
     cpu_input @ cpu_input
@@ -28,6 +29,7 @@ def benchmark():
         expected = x.cpu().float()
         expected = expected @ expected
         actual = x @ x
+        # CUDA kernel 會非同步排程，計時邊界必須等待 GPU 完成。
         torch.cuda.synchronize()
         start = time.perf_counter()
         for _ in range(5):
@@ -39,6 +41,7 @@ def benchmark():
         }
         del actual, x
     result["peak_allocated_bytes"] = torch.cuda.max_memory_allocated()
+    # 清除分配器快取，並另外檢查仍被張量持有的位元組數。
     torch.cuda.empty_cache()
     result["memory_released"] = torch.cuda.memory_allocated() == initial
     result["fp32_speedup"] = result["cpu_fp32_ms"] / result["matmul"]["torch.float32"]["ms"]

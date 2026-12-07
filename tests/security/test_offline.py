@@ -25,6 +25,7 @@ def test_browser_network_policy():
 async def test_upstream_policy(monkeypatch):
     real_client = httpx.AsyncClient
 
+    # 用 MockTransport 觀察 HTTP 請求，測試期間無需連線到假網域。
     def make_client(**settings):
         assert settings["base_url"] == "http://127.0.0.1:11434"
         assert settings["trust_env"] is False

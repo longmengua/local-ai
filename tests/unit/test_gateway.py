@@ -14,6 +14,8 @@ RESULT = {"done": True, "prompt_eval_count": 4, "eval_count": 2, "eval_duration"
 
 
 class Fake:
+    """固定結果的測試替身，可驗證 Gateway 契約而不載入模型。"""
+
     async def models(self):
         return {"models": [{"name": MODEL}]}
 
@@ -68,6 +70,7 @@ async def test_active_timeout():
 
 
 async def test_concurrency():
+    # 讓測試知道第一個請求確實占著名額，再送第二個請求。
     entered = asyncio.Event()
     release = asyncio.Event()
 

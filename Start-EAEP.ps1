@@ -1,5 +1,6 @@
 param([switch]$VerifyModel)
 $ErrorActionPreference = 'Stop'
+# 以腳本自己的位置解析路徑，可從其他工作目錄啟動。
 $runtime = Join-Path $PSScriptRoot '.runtime'
 $python = (Resolve-Path (Join-Path $PSScriptRoot '.venv/Scripts/python.exe')).Path
 $ollama = (Resolve-Path (Join-Path $runtime 'ollama/ollama.exe')).Path
