@@ -1,4 +1,4 @@
-# 初期 EAEP 安裝計畫
+# Local AI 初期安裝計畫
 
 這是早期選擇 Ubuntu 的實驗紀錄。Local AI 的新電腦安裝流程見 [Windows 搭建教材](local-codex-architecture.html)。
 

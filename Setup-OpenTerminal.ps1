@@ -14,5 +14,7 @@ if (!(Test-Path -LiteralPath $python)) {
     & $uv venv --python 3.12.16 $terminalEnv @offlineOption
     if ($LASTEXITCODE) { throw 'Could not create the Open Terminal environment' }
 }
+$constraints = Join-Path $runtime 'migration-constraints/open-terminal.txt'
+if (Test-Path -LiteralPath $constraints) { $offlineOption += @('--constraint', $constraints) }
 & $uv pip install --python $python --index-url https://pypi.org/simple open-terminal==0.19.0 @offlineOption
 if ($LASTEXITCODE) { throw 'Open Terminal installation failed' }

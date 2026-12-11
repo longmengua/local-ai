@@ -7,7 +7,7 @@
     <Nullable>enable</Nullable>
     <ApplicationIcon>LocalAI.ico</ApplicationIcon>
     <Product>Local AI</Product>
-    <Version>1.1.0</Version>
+    <Version>1.2.0</Version>
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
   <ItemGroup>

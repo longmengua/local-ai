@@ -12,7 +12,7 @@ for service in gateway ollama; do
   if [[ -r "/proc/$pid/cmdline" ]]; then
     command=$(tr '\0' ' ' <"/proc/$pid/cmdline")
     case "$service:$command" in
-      gateway:*uvicorn*eaep.main:app*|ollama:*ollama\ serve*) kill "$pid"; echo "Stopped $service ($pid)" ;;
+      gateway:*uvicorn*local_ai.main:app*|ollama:*ollama\ serve*) kill "$pid"; echo "Stopped $service ($pid)" ;;
       *) echo "Refusing to stop unrecognized process $pid" >&2; exit 1 ;;
     esac
   fi

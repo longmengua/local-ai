@@ -1,20 +1,24 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <Package Name="Local AI"
            Manufacturer="Local AI"
-           Version="1.1.0"
+           Version="1.2.0"
            UpgradeCode="{CFFDC685-92B9-492A-A879-39827826D400}"
            Scope="perUser">
-    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of Local AI is installed." />
+    <MajorUpgrade Schedule="afterInstallInitialize" DowngradeErrorMessage="A newer version of Local AI is installed." />
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
     <Icon Id="AppIcon" SourceFile="LocalAI.ico" />
     <Property Id="ARPPRODUCTICON" Value="AppIcon" />
 
     <StandardDirectory Id="LocalAppDataFolder">
-      <!-- Keep the install root stable so existing models, chats and virtual environments keep their paths. -->
-      <Directory Id="InstallFolder" Name="LocalCodingAssistant" />
+      <Directory Id="InstallFolder" Name="LocalAI" />
     </StandardDirectory>
 
     <StandardDirectory Id="ProgramMenuFolder">
+      <Component Id="RemoveBrowserMenuShortcuts" Guid="{D13963B9-A2A1-4F0C-964A-0BECB5BBB5C2}">
+        <RemoveFile Id="OldBrowserMenu" Name="Local AI (Browser).lnk" On="install" />
+        <RemoveFile Id="OlderBrowserMenu" Name="Local Coding Assistant.lnk" On="install" />
+        <RegistryValue Root="HKCU" Key="Software\LocalAI" Name="BrowserMenuRemoved" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
       <Directory Id="AssistantMenuFolder" Name="Local AI">
         <Component Id="StartMenuShortcut" Guid="{91E82419-6ECE-4AD1-88E3-D7B2608AB2CF}">
           <Shortcut Id="AppShortcut" Name="Local AI"
@@ -24,6 +28,13 @@
         </Component>
       </Directory>
     </StandardDirectory>
+    <StandardDirectory Id="StartupFolder">
+      <Component Id="RemoveBrowserStartupShortcuts" Guid="{C4E8926B-5DBD-4FC7-848B-4D35F06BFA1D}">
+        <RemoveFile Id="OldBrowserStartup" Name="Local AI (Browser).lnk" On="install" />
+        <RemoveFile Id="OlderBrowserStartup" Name="Local Coding Assistant.lnk" On="install" />
+        <RegistryValue Root="HKCU" Key="Software\LocalAI" Name="BrowserStartupRemoved" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </StandardDirectory>
 
     <ComponentGroup Id="PayloadFiles" Directory="InstallFolder">
       <Files Include="$(Payload)\**" />
@@ -31,6 +42,8 @@
     <Feature Id="Complete" Title="Local AI" Level="1">
       <ComponentGroupRef Id="PayloadFiles" />
       <ComponentRef Id="StartMenuShortcut" />
+      <ComponentRef Id="RemoveBrowserMenuShortcuts" />
+      <ComponentRef Id="RemoveBrowserStartupShortcuts" />
     </Feature>
   </Package>
 </Wix>

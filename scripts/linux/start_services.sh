@@ -25,7 +25,7 @@ fi
 curl --noproxy '*' --retry 10 --retry-connrefused --max-time 2 -fsS http://127.0.0.1:11434/api/version
 if ! running gateway; then
   if ss -Hlt 'sport = :8000' | grep -q .; then echo 'Gateway port in use'; exit 1; fi
-  nohup .venv/bin/uvicorn eaep.main:app --host 127.0.0.1 --port 8000 --no-access-log \
+  nohup .venv/bin/uvicorn local_ai.main:app --host 127.0.0.1 --port 8000 --no-access-log \
     >logs/gateway.log 2>&1 9>&- < /dev/null &
   echo $! >logs/gateway.pid
 fi

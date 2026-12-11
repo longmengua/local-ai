@@ -29,7 +29,7 @@ def main():
     args = parser.parse_args()
     with httpx.Client(base_url="http://127.0.0.1:3000", trust_env=False, timeout=65) as client:
         auth = client.post("/api/v1/auths/signin", json={
-            "email": "eaep-smoke@example.com", "password": "synthetic-check",
+            "email": "local-ai-smoke@example.com", "password": "synthetic-check",
         }).raise_for_status().json()
         client.headers["Authorization"] = f"Bearer {auth['token']}"
         models = client.get("/api/models", params={"machine_id": MACHINE}).raise_for_status().json()["data"]

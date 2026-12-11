@@ -20,7 +20,7 @@ def main():
         assert config["features"]["auth"] is False
         # 目前為 loopback 單人模式。這裡取得臨時 session token 供後續 API 驗證。
         session = client.post("/api/v1/auths/signin", json={
-            "email": "eaep-smoke@example.com", "password": "synthetic-single-user-check",
+            "email": "local-ai-smoke@example.com", "password": "synthetic-single-user-check",
         }).raise_for_status().json()
         client.headers["Authorization"] = f"Bearer {session['token']}"
         models = client.get("/api/models").raise_for_status().json()["data"]

@@ -1,4 +1,4 @@
-name: eaep-open-webui
+name: local-ai-open-webui
 services:
   open-webui:
     # Tag 供人閱讀，digest 鎖定同一份官方映像。Slim 介面將推論交給 Ollama。

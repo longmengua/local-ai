@@ -27,6 +27,8 @@ if (!$SkipOpenTerminal) {
         & $uv venv --python 3.12.16 $webuiEnv @offlineOption
         if ($LASTEXITCODE) { throw 'Could not create the Open WebUI environment' }
     }
+    $constraints = Join-Path $runtime 'migration-constraints/open-webui.txt'
+    if (Test-Path -LiteralPath $constraints) { $offlineOption += @('--constraint', $constraints) }
     & $uv pip install --python $webuiPython --index-url https://pypi.org/simple open-webui==0.13.5 @offlineOption
     if ($LASTEXITCODE) { throw 'Open WebUI installation failed' }
 }

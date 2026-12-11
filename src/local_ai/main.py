@@ -20,10 +20,10 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from eaep.config.settings import Settings
-from eaep.models.provider import Chat, ModelUnavailable, Ollama, Provider
+from local_ai.config.settings import Settings
+from local_ai.models.provider import Chat, ModelUnavailable, Ollama, Provider
 
-logger = logging.getLogger("eaep")
+logger = logging.getLogger("local_ai")
 
 
 @dataclass
@@ -194,7 +194,7 @@ def create_app(settings: Settings | None = None, provider: Provider | None = Non
 
     @app.get("/", response_class=HTMLResponse)
     async def dashboard() -> str:
-        from eaep.monitoring.dashboard import HTML
+        from local_ai.monitoring.dashboard import HTML
 
         return HTML
 

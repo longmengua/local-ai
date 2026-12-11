@@ -138,10 +138,10 @@ async def main():
         raise SystemExit('The cold-start check requires Docker Desktop to be stopped first.')
     machine = 'local-codex'
     async with httpx.AsyncClient(base_url=WEBUI, trust_env=False, timeout=140) as client:
-        host = await client.get('/api/local-assistant/health')
+        host = await client.get('/api/local-ai/health')
         assert host.raise_for_status().json()['host_approval'], 'The native approval service is unavailable'
         auth = await client.post('/api/v1/auths/signin', json={
-            'email': 'eaep-smoke@example.com', 'password': 'synthetic-check',
+            'email': 'local-ai-smoke@example.com', 'password': 'synthetic-check',
         })
         client.headers['Authorization'] = 'Bearer ' + auth.raise_for_status().json()['token']
         models = (await client.get('/api/models', params={'machine_id': machine})).raise_for_status().json()['data']

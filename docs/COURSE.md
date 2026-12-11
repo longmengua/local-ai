@@ -7,7 +7,7 @@
 | 單元 | 要學會的事 | 建議閱讀與操作 |
 |---|---|---|
 | 1. 本機部署 | 畫出 Windows、Docker、模型和 GPU 的邊界 | 本頁架構圖、[Docker 對接操作](OPEN_WEBUI_DOCKER.md)、[實驗 1](LABS.md#lab-1) |
-| 2. API 與模型 | 從 DTO 追到 Ollama，再從模型 JSON 追到 HTTP 回應 | [設定](../src/eaep/config/settings.py)、[Gateway](../src/eaep/main.py)、[Provider](../src/eaep/models/provider.py) |
+| 2. API 與模型 | 從 DTO 追到 Ollama，再從模型 JSON 追到 HTTP 回應 | [設定](../src/local_ai/config/settings.py)、[Gateway](../src/local_ai/main.py)、[Provider](../src/local_ai/models/provider.py) |
 | 3. 串流與併發 | 說明 NDJSON 與 SSE 的邊界、錯誤和限流 | [實驗 2](LABS.md#lab-2) 與 [測試](../tests/unit/test_gateway.py) |
 | 4. 安全與測試 | 用測試證據區分瀏覽器限制、應用程式政策和 OS 級隔離 | [實驗 3](LABS.md#lab-3) |
 | 5. 效能與交付 | 讀懂首字延遲、模型駐留與端到端基準 | [實驗 4](LABS.md#lab-4)、[Git 與移植](PORTABILITY.md) |

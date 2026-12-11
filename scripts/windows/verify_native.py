@@ -103,7 +103,7 @@ def main():
     }
     commands = [
         ("ollama", [str(executable), "serve"], env),
-        ("gateway", [sys.executable, "-m", "uvicorn", "eaep.main:app", "--host",
+        ("gateway", [sys.executable, "-m", "uvicorn", "local_ai.main:app", "--host",
                      "127.0.0.1", "--port", "8000", "--no-access-log"], os.environ),
     ]
     processes = []

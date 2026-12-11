@@ -39,7 +39,11 @@ $env:OLLAMA_MODELS = $modelFolder
 ```
 
 ```powershell
-& $apiPython -m uvicorn eaep.main:app --host 127.0.0.1 --port 8000 --no-access-log
+& $apiPython -m uvicorn local_ai.main:app --host 127.0.0.1 --port 8000 --no-access-log
 ```
 
 需另行核准後才可使用 Ollama pull 下載模型。Windows 原生方案的 OS 級出站隔離仍待驗證。Loopback、禁用 Ollama 雲端功能及 Gateway 固定上游是目前的應用層設定。
+
+## 維護桌面安裝包
+
+在裝有 .NET 8 SDK 的開發電腦，使用 `desktop/Build-Installer.ps1` 建置。建置工具取得固定版本的 WiX、編譯 x64 桌面程式，再將 MSI 輸出至 `dist/`。發行更新時同步修改 MSI 與桌面程式版本。

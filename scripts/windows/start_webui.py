@@ -85,7 +85,7 @@ def main():
         return JSONResponse({'status': True, 'host_approval': True})
 
     app.router.routes[0:0] = [
-        Route('/api/local-assistant/health', ready),
+        Route('/api/local-ai/health', ready),
         Route('/open-webui-agent-default.js', default_machine),
         Route('/', home), Route('/c/{chat_id}', home),
     ]

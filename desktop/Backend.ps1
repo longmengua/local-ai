@@ -1,6 +1,10 @@
-param([Parameter(Mandatory)][ValidateSet('Setup','Ollama','Assistant','WebView')][string]$Action)
+param([Parameter(Mandatory)][ValidateSet('Setup','Ollama','Assistant','WebView','Migrate')][string]$Action)
 
 $ErrorActionPreference = 'Stop'
+if ($Action -eq 'Migrate') {
+    & (Join-Path $PSScriptRoot 'migration/Migrate-LocalAI.ps1') -DestinationInstallRoot (Split-Path $PSScriptRoot) -DesktopHosted -Confirm:$false
+    return
+}
 $runtime = Join-Path $PSScriptRoot '.runtime'
 $curl = Join-Path $env:SystemRoot 'System32/curl.exe'
 $tar = Join-Path $env:SystemRoot 'System32/tar.exe'

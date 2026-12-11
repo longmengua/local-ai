@@ -133,7 +133,7 @@ codex --version</code></pre></div>
       <h2 id="build-title">2．取回專案並安裝依賴</h2>
       <p><strong>先從原機複製最新版專案，或解壓移植包。</strong> 新版啟動腳本、Modelfile 和驗收工具仍在原機的工作資料夾。手動複製時帶上未提交的程式檔案，略過 <code>.runtime</code>、<code>.venv</code> 和 <code>logs</code>。有本機金鑰或 <code>.env</code> 的話，留在私有備份。</p>
       <p>等新版檔案同步到 GitHub 後，就可以改用下列指令。先在新電腦設定 GitHub SSH 存取權，再從你想存放專案的父資料夾執行。</p>
-      <div class="commands"><pre><code>git clone &lt;你的遠端儲存庫 URL&gt; local-ai
+      <div class="commands"><pre><code>git clone git@github.com:longmengua/local-ai.git
 cd local-ai</code></pre></div>
       <p>進到新電腦的專案根目錄，確認有 <code>Start-CodexTerminal.ps1</code>、<code>Start-LocalAI.ps1</code> 和 <code>deployment/codex-64k.Modelfile</code>。用一支指令建立專案、Open Terminal 和 Open WebUI 的三組 Python 環境。</p>
       <div class="commands"><pre><code>.\Setup-LocalAI.ps1</code></pre></div>
@@ -163,7 +163,7 @@ $env:OLLAMA_HOST = '127.0.0.1:11434'
       <h2 id="launch-title">4．把模型、Codex 和網頁接起來</h2>
       <p>保持 Ollama 視窗開啟，在剛才第二個 PowerShell 視窗執行下列指令。啟動器會建立 Codex 的獨立設定，開啟 Open Terminal 和 Open WebUI，再把新對話的預設模型設好。</p>
       <div class="commands"><pre><code>.\Start-LocalAI.ps1 -NoWindow -CodexModel local-codex-9b:64k -CodexContext 65536
-Invoke-RestMethod http://127.0.0.1:3000/api/local-assistant/health</code></pre></div>
+Invoke-RestMethod http://127.0.0.1:3000/api/local-ai/health</code></pre></div>
       <p>健康檢查的 <code>status</code> 和 <code>host_approval</code> 顯示 <code>True</code> 後，開 <a href="http://localhost:3000/">localhost:3000</a>，點「新增對話」，確認看到 Windows Codex 與 <code>local-codex-9b:64k</code>。網頁只在本機提供單人存取。</p>
       <details><summary>啟動器替我設定了什麼？</summary>
         <ul>
@@ -191,8 +191,8 @@ Invoke-RestMethod http://127.0.0.1:3000/api/local-assistant/health</code></pre><
       </dl>
     </section>
     <section id="move" aria-labelledby="move-title">
-      <h2 id="move-title">6．開機啟動與以後換機</h2>
-      <p>驗收通過後執行 <code>.\Install-Startup.ps1</code>。登入 Windows 時會啟動服務並在 Chrome 開啟本機助手。平常也能手動跑 <code>.\Start-LocalAI.ps1</code>。</p>
+      <h2 id="move-title">6．桌面安裝與以後換機</h2>
+      <p>日常使用請安裝 <code>LocalAI-Windows-x64.msi</code>，從開始功能表開啟 Local AI。模型和舊版資料移轉都在桌面程式中操作。<a href="WINDOWS_DESKTOP.md">安裝與升級說明</a></p>
       <dl>
         <dt>放進 Git</dt><dd>啟動腳本、Compose、Modelfile、<code>uv.lock</code> 和教材，讓新電腦有可重建的材料。</dd>
         <dt>需要時另外搬</dt><dd><code>.runtime/ollama-models</code> 是模型權重庫，<code>.runtime/open-webui-data</code> 是網頁資料。若要搬 Codex 對話，對應的主機執行狀態位於 <code>.runtime/codex-terminal-11441</code>，裡面也有本機金鑰，請用私有備份。搬聊天資料前先停止相關服務。</dd>

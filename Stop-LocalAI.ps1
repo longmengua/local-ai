@@ -18,7 +18,7 @@ try {
         '11438' = 'open-terminal'
         '4096' = 'opencode\.exe'
         '11436' = 'agent_tool_adapter'
-        '8000' = 'eaep\.main'
+        '8000' = 'local_ai\.main'
         '11434' = 'ollama\.exe'
     }
     foreach ($component in $components.GetEnumerator()) {

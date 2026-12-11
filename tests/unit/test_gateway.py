@@ -4,9 +4,9 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from eaep.config.settings import Settings
-from eaep.main import create_app
-from eaep.models.provider import ModelUnavailable, Ollama
+from local_ai.config.settings import Settings
+from local_ai.main import create_app
+from local_ai.models.provider import ModelUnavailable, Ollama
 
 MODEL = "qwen2.5-coder:7b"
 PAYLOAD = {"model": MODEL, "messages": [{"role": "user", "content": "SYNTHETIC_SENSITIVE"}]}
@@ -28,7 +28,7 @@ class Fake:
 
 
 def test_gateway(caplog):
-    with TestClient(create_app(provider=Fake()), base_url="http://localhost") as client, caplog.at_level("INFO", logger="eaep"):
+    with TestClient(create_app(provider=Fake()), base_url="http://localhost") as client, caplog.at_level("INFO", logger="local_ai"):
         health = client.get("/health")
         assert health.json() == {"status": "ok", "mode": "OFFLINE"}
         assert len(health.headers["x-request-id"]) == 32
@@ -99,7 +99,7 @@ async def test_ollama_provider():
             return httpx.Response(200, json={"models": [{"name": MODEL}]})
         return httpx.Response(200, json=RESULT)
 
-    from eaep.models.provider import Chat
+    from local_ai.models.provider import Chat
 
     async with httpx.AsyncClient(base_url="http://127.0.0.1:11434",
                                  transport=httpx.MockTransport(route)) as client:

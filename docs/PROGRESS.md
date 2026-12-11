@@ -1,4 +1,4 @@
-# 初期 EAEP Phase 1 驗證紀錄
+# Local AI Phase 1 早期驗證紀錄
 
 這份文件保存開發初期的機器和模型驗證。Local AI 的 Windows、Codex 與 9B 路線見 [Windows 搭建教材](local-codex-architecture.html)。
 
@@ -10,7 +10,7 @@ Ollama v0.40.21 Windows 可攜版已安裝並通過 SHA-256 驗證。實際啟�
 
 Windows PyTorch 安裝為 BLOCKED。官方 CUDA wheel 的完整下載多次停滯，已停止本次下載程序。保留 Windows 隔離 GPU 虛擬環境，待可完整取得且校驗官方 wheel 再安裝並執行 GPU 張量測試。
 
-Qwen2.5-Coder 7B Q4_K_M 已下載至工作目錄的 `work/ollama-models`。Windows 實測非串流、SSE、真實 Ollama 整合測試與 GPU 駐留通過。4K 暖機串流首字延遲 0.033 秒，生成 87.69 tokens/s，Ollama 回報模型駐留 4.43 GiB，全部在 GPU。依使用者指示暫緩 OS 級隔離。可從專案根目錄執行 `./Start-EAEP.ps1` 啟動本機網頁。
+Qwen2.5-Coder 7B Q4_K_M 已下載至當時工作目錄的 `work/ollama-models`。Windows 實測非串流、SSE、真實 Ollama 整合測試與 GPU 駐留通過。4K 暖機串流首字延遲 0.033 秒，生成 87.69 tokens/s，Ollama 回報模型駐留 4.43 GiB，全部在 GPU。依使用者指示暫緩 OS 級隔離。現行專案使用 `./Start-LocalRuntime.ps1` 啟動研發閘道及 Ollama，使用 `./Start-LocalAI.ps1` 開啟 WebUI。
 
 日常聊天已改用 [Open WebUI](http://127.0.0.1:3000/)。Docker v0.13.5 Slim 透過 `host.docker.internal` 連到 Windows Ollama，已驗證模型清單與真實串流。操作見 [Docker 對接](OPEN_WEBUI_DOCKER.md)，證據見 [端到端驗證](../reports/open_webui_smoke.json)。
 

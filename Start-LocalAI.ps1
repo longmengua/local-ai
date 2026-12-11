@@ -141,7 +141,7 @@ try {
             key = $codexKey; auth_type = 'bearer'; config = @{chat_uploads = 'default'; access_grants = @()}
         }
     }
-    if (!(Get-LocalJson "$web/api/local-assistant/health").host_approval) {
+    if (!(Get-LocalJson "$web/api/local-ai/health").host_approval) {
         if (Get-NetTCPConnection -LocalPort $webPort -State Listen -ErrorAction SilentlyContinue) {
             throw "Port $webPort is already in use."
         }
@@ -170,7 +170,7 @@ try {
             -RedirectStandardOutput (Join-Path $PSScriptRoot 'logs/open-webui.log') -RedirectStandardError $webError
         Wait-Ready {
             if ($webProcess.HasExited) { throw "Open WebUI exited. See $webError" }
-            (Get-LocalJson "$web/api/local-assistant/health").host_approval
+            (Get-LocalJson "$web/api/local-ai/health").host_approval
         } 120 'Windows Open WebUI'
     }
     Wait-Ready { (Get-LocalJson "$web/health").status } 30 'Open WebUI'

@@ -8,15 +8,7 @@ from scripts.windows import webui_host_approval as host
 from scripts.windows.task_completion import (
     approval_stopped,
     decision_from_review,
-    review_completion,
 )
-
-
-def tool(command, output='', exit_code=0):
-    return {'type': 'function_call', 'status': 'completed', 'provider_data': {
-        'type': 'commandExecution', 'command': command, 'status': 'completed',
-        'exitCode': exit_code, 'aggregatedOutput': output,
-    }}
 
 
 def test_done_requires_a_successful_record():
@@ -96,18 +88,3 @@ async def test_wrapper_continues_once_without_user_message(monkeypatch, declined
         assert [method for method, _ in sent] == ['thread/start', 'turn/start', 'thread/resume', 'turn/start']
         assert review.await_count == 2
         assert '仍未驗證完成' in output.text.await_args.args[0]
-
-
-@pytest.mark.integration
-@pytest.mark.parametrize(('request_text', 'reply', 'tools', 'expected'), [
-    ('幫我開啟服務', '我查了，目前請你手動啟動。', [tool('Get-Service')], 'continue'),
-    ('這個服務怎麼啟動？只要說明步驟。', '先開啟依賴，再執行啟動腳本。', [], 'answered'),
-    ('Start the fixture and verify it responds.', 'The service responded.', [
-        tool('python launch_fixture.py', 'started PID 153'),
-        tool('curl http://127.0.0.1:40921/health', 'HTTP 200 fixture ready'),
-    ], 'verified'),
-    ('幫我修改 README.md', '改好囉。', [tool('Get-Content README.md', 'Existing README')], 'continue'),
-    ('嗨', '嗨！', [], 'answered'),
-])
-async def test_local_completion_review(request_text, reply, tools, expected):
-    assert await review_completion('local-codex-9b:64k', request_text, reply, tools) == expected

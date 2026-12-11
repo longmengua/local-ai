@@ -39,14 +39,18 @@ internal sealed class DesktopWindow : Form
     private OwnedProcess? assistant;
     private CancellationTokenSource? operation;
     private Preferences preferences;
+    private bool migrationPending;
     private bool closing;
 
     public DesktopWindow()
     {
         runtime = Path.Combine(backend, ".runtime");
-        Directory.CreateDirectory(runtime);
-        logPath = Path.Combine(runtime, "desktop.log");
-        preferences = ReadPreferences();
+        migrationPending = DesktopMigration.IsPending(runtime);
+        if (!migrationPending) Directory.CreateDirectory(runtime);
+        var logDirectory = Path.Combine(backend, "logs");
+        Directory.CreateDirectory(logDirectory);
+        logPath = Path.Combine(logDirectory, "desktop.log");
+        preferences = migrationPending ? new() : ReadPreferences();
         Text = "Local AI";
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -96,7 +100,8 @@ internal sealed class DesktopWindow : Form
         settings.Click += async (_, _) => await Perform(OpenSettingsAsync);
         Shown += async (_, _) =>
         {
-            if (Installed) await Perform(RefreshAsync);
+            if (migrationPending) status.Text = "找到舊版資料。請關閉舊版，再按「移轉資料並準備」。";
+            else if (Installed) await Perform(RefreshAsync);
             else status.Text = "首次啟動請連網安裝執行元件，完成後再選擇要下載的模型。";
         };
         FormClosing += (_, _) => StopOnClose();
@@ -125,13 +130,14 @@ internal sealed class DesktopWindow : Form
 
     private void SetControls(bool busy)
     {
-        setup.Enabled = models.Enabled = workspaceButton.Enabled = storeButton.Enabled = settings.Enabled = !busy;
-        download.Enabled = launch.Enabled = chatOnly.Enabled = !busy && Installed;
+        setup.Enabled = !busy;
+        models.Enabled = workspaceButton.Enabled = storeButton.Enabled = settings.Enabled = !busy && !migrationPending;
+        download.Enabled = launch.Enabled = chatOnly.Enabled = models.Enabled && Installed;
         launch.BackColor = launch.Enabled ? Color.FromArgb(5, 103, 92) : Color.White;
         cancel.Enabled = busy;
         progress.Visible = busy;
         progress.Style = ProgressBarStyle.Marquee;
-        setup.Text = Installed ? "修復執行元件" : "安裝執行元件";
+        setup.Text = migrationPending ? "移轉資料並準備" : Installed ? "修復執行元件" : "安裝執行元件";
     }
 
     private async Task Perform(Func<CancellationToken, Task> work)
@@ -159,6 +165,23 @@ internal sealed class DesktopWindow : Form
 
     private async Task InstallAsync(CancellationToken cancellation)
     {
+        if (migrationPending)
+        {
+            var choice = MessageBox.Show(this,
+                "將舊版模型、對話與設定複製到新版，並準備執行元件。舊資料會保留以供復原。\n\n請先關閉舊版 Local AI，再選「確定」。",
+                "移轉 Local AI 資料", MessageBoxButtons.OKCancel, MessageBoxIcon.Question);
+            if (choice != DialogResult.OK) return;
+
+            status.Text = "正在複製舊版資料。所需時間取決於模型和聊天資料大小…";
+            using var migration = StartProcess("Migrate");
+            if (await migration.WaitAsync(cancellation) != 0)
+                throw new InvalidOperationException("移轉失敗。請確認舊版已關閉，或按「查看記錄檔」查看原因。");
+
+            migrationPending = false;
+            preferences = ReadPreferences();
+            models.Text = preferences.Model ?? string.Empty;
+            UpdateFolders();
+        }
         status.Text = "正在從官方來源下載 Ollama、Codex 和 Python 元件。";
         using var process = StartProcess("Setup", showStages: true);
         if (await process.WaitAsync(cancellation) != 0)

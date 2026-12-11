@@ -26,7 +26,7 @@ else:
   OLLAMA_HOST=127.0.0.1:11434 OLLAMA_NO_CLOUD=1 OLLAMA_MODELS="$PWD/.models" \
     OLLAMA_NUM_PARALLEL=1 OLLAMA_MAX_LOADED_MODELS=1 ollama serve >logs/isolated-ollama.log 2>&1 &
   ollama_pid=$!
-  .venv/bin/uvicorn eaep.main:app --host 127.0.0.1 --port 8000 --no-access-log >logs/isolated-gateway.log 2>&1 &
+  .venv/bin/uvicorn local_ai.main:app --host 127.0.0.1 --port 8000 --no-access-log >logs/isolated-gateway.log 2>&1 &
   gateway_pid=$!
   trap "kill $gateway_pid $ollama_pid 2>/dev/null || true" EXIT
   curl --noproxy "*" --retry 10 --retry-connrefused --max-time 2 -fsS http://127.0.0.1:11434/api/version

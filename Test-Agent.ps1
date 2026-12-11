@@ -5,7 +5,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $exe = Join-Path $PSScriptRoot '.runtime/opencode/opencode.exe'
 $python = Join-Path $PSScriptRoot '.venv/Scripts/python.exe'
-if (!(Test-Path $exe) -or !(Test-Path $python)) { throw 'Run Setup-Agent.ps1 and Setup-EAEP.ps1 first' }
+if (!(Test-Path $exe) -or !(Test-Path $python)) { throw 'Run Setup-Agent.ps1 and Setup-LocalAI.ps1 first' }
 $lab = Join-Path $PSScriptRoot ('.runtime/agent-pilot/' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Force $lab | Out-Null
 $cfg = Get-Content -Raw (Join-Path $PSScriptRoot 'opencode.jsonc') | ConvertFrom-Json

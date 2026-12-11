@@ -35,6 +35,10 @@ try {
         Copy-Item -LiteralPath (Join-Path $root $file) -Destination $target
     }
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Backend.ps1') -Destination $backend
+    $migration = Join-Path $backend 'migration'
+    New-Item -ItemType Directory -Path $migration | Out-Null
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Migrate-LocalAI.ps1') -Destination $migration
+    Copy-Item -LiteralPath (Join-Path $root 'scripts/windows/Update-LocalAIEnv.ps1') -Destination $migration
 
     Push-Location $PSScriptRoot
     try {

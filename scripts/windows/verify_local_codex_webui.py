@@ -198,7 +198,7 @@ async def main():
     args = parser.parse_args()
     async with httpx.AsyncClient(base_url=WEBUI, trust_env=False, timeout=130) as client:
         auth = await client.post("/api/v1/auths/signin", json={
-            "email": "eaep-smoke@example.com", "password": "synthetic-check",
+            "email": "local-ai-smoke@example.com", "password": "synthetic-check",
         })
         client.headers["Authorization"] = "Bearer " + auth.raise_for_status().json()["token"]
         if args.terminal_port:
