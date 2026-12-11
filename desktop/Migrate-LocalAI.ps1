@@ -50,7 +50,7 @@ if (!$PSCmdlet.ShouldProcess($targetBackend, 'Copy legacy Local AI data, leaving
 # These are generated paths or disposable caches. The new setup recreates the
 # environments using the installed package versions captured separately below.
 $venvs = @('open-terminal-venv', 'open-webui-venv')
-$excluded = @($venvs + 'uv-cache' + 'downloads' | ForEach-Object { Join-Path $sourceRuntime $_ })
+$excluded = @($venvs + 'python' + 'uv-cache' + 'downloads' | ForEach-Object { Join-Path $sourceRuntime $_ })
 function Assert-DataTree([string]$root) {
     $pending = New-Object 'System.Collections.Generic.Stack[string]'
     $pending.Push($root)

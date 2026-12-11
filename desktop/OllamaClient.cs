@@ -1,12 +1,16 @@
 using System.Net.Http.Json;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace LocalAI;
 
-internal sealed partial class OllamaClient(int port) : IDisposable
+internal sealed record ChatMessage(string Role, string Content);
+internal sealed record ChatChunk(string Text, bool Done, int? Tokens, long? EvaluationNanoseconds);
+
+internal sealed partial class OllamaClient(int port, HttpMessageHandler? handler = null) : IDisposable
 {
-    private readonly HttpClient client = new(new HttpClientHandler { UseProxy = false })
+    private readonly HttpClient client = new(handler ?? new HttpClientHandler { UseProxy = false })
     {
         BaseAddress = new Uri($"http://127.0.0.1:{port}/"),
         Timeout = Timeout.InfiniteTimeSpan
@@ -78,6 +82,45 @@ internal sealed partial class OllamaClient(int port) : IDisposable
             progress(status, percent);
         }
         throw new InvalidOperationException("Ollama 的下載連線提早結束。可以再次下載以續傳。");
+    }
+
+    public async IAsyncEnumerable<ChatChunk> ChatAsync(string model, IReadOnlyList<ChatMessage> history,
+        [EnumeratorCancellation] CancellationToken cancellation, int? benchmarkTokenLimit = null)
+    {
+        object? options = benchmarkTokenLimit is int limit
+            ? new { num_ctx = 16384, temperature = 0, num_predict = limit }
+            : null;
+        using var request = new HttpRequestMessage(HttpMethod.Post, "api/chat")
+        {
+            Content = JsonContent.Create(new { model, messages = history, stream = true, think = false, options })
+        };
+        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellation);
+        response.EnsureSuccessStatusCode();
+        using var lines = new StreamReader(await response.Content.ReadAsStreamAsync(cancellation));
+        while (await lines.ReadLineAsync(cancellation) is { } line)
+        {
+            if (string.IsNullOrWhiteSpace(line)) continue;
+            using var document = JsonDocument.Parse(line);
+            var item = document.RootElement;
+            if (item.TryGetProperty("error", out var error))
+                throw new InvalidOperationException(error.GetString());
+            var value = item.TryGetProperty("message", out var message) ? message.GetProperty("content").GetString() : null;
+            var done = item.GetProperty("done").GetBoolean();
+            int? tokens = item.TryGetProperty("eval_count", out var count) ? count.GetInt32() : null;
+            long? elapsed = item.TryGetProperty("eval_duration", out var duration) ? duration.GetInt64() : null;
+            yield return new ChatChunk(value ?? "", done, tokens, elapsed);
+            if (done) yield break;
+        }
+        throw new EndOfStreamException("Ollama 的串流提前結束。");
+    }
+
+    public async Task<long> LoadedModelVramAsync(CancellationToken cancellation)
+    {
+        using var response = await client.GetAsync("api/ps", cancellation);
+        response.EnsureSuccessStatusCode();
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStreamAsync(cancellation));
+        return document.RootElement.GetProperty("models").EnumerateArray()
+            .Sum(model => model.TryGetProperty("size_vram", out var bytes) ? bytes.GetInt64() : 0);
     }
 
     public void Dispose() => client.Dispose();

@@ -33,6 +33,7 @@ try {
     foreach ($key in $fixtures.Keys) { Write-Fixture $runtime $key $fixtures[$key] }
     Write-Fixture $runtime 'open-terminal-venv/pyvenv.cfg' 'old absolute path'
     Write-Fixture $runtime 'open-webui-venv/pyvenv.cfg' 'old absolute path'
+    Write-Fixture $runtime 'python/portable-cache.txt' 'old generated Python cache'
     Write-Fixture $runtime 'desktop-setup-v1' 'ready'
     Write-Fixture $source 'backend/.venv/pyvenv.cfg' 'old absolute path'
     $modelFolder = Join-Path $fixtureRoot 'external-models'
@@ -63,7 +64,7 @@ try {
     if ($saved.ModelFolder -ne $modelFolder -or $saved.Workspace -ne (Join-Path $upgraded 'local-workspace')) {
         throw 'A workspace or external model location was migrated incorrectly.'
     }
-    foreach ($path in 'backend/.venv', 'backend/.runtime/open-terminal-venv', 'backend/.runtime/open-webui-venv', 'backend/.runtime/desktop-setup-v1') {
+    foreach ($path in 'backend/.venv', 'backend/.runtime/open-terminal-venv', 'backend/.runtime/open-webui-venv', 'backend/.runtime/python', 'backend/.runtime/desktop-setup-v1') {
         if (Test-Path -LiteralPath (Join-Path $destination $path)) { throw "Old generated state copied: $path" }
     }
     Write-Fixture $upgraded 'open-webui-data/webui.db' 'new chat state'
@@ -112,3 +113,4 @@ try {
         Remove-Item -LiteralPath $fullPath -Recurse -Force
     }
 }
+$global:LASTEXITCODE = 0

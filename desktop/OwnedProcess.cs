@@ -1,8 +1,6 @@
-using System.ComponentModel;
 using System.Diagnostics;
-using System.Runtime.InteropServices;
 using System.Text;
-using Microsoft.Win32.SafeHandles;
+using LocalAI.Infrastructure;
 
 namespace LocalAI;
 
@@ -10,11 +8,16 @@ namespace LocalAI;
 // including descendants of an already-exited PowerShell launcher.
 internal sealed class OwnedProcess : IDisposable
 {
-    private readonly SafeFileHandle job = CreateJobObject(IntPtr.Zero, null);
+    private readonly WindowsJob job = new();
     private readonly Process process;
     private readonly Task captureOutput;
 
     public OwnedProcess(string backend, string action, Dictionary<string, string> environment, Action<string> log)
+        : this(PowerShellStart(backend, action, environment), log, waitAtGate: true) { }
+
+    public OwnedProcess(ProcessStartInfo start, Action<string> log) : this(start, log, waitAtGate: false) { }
+
+    private static ProcessStartInfo PowerShellStart(string backend, string action, Dictionary<string, string> environment)
     {
         var start = new ProcessStartInfo
         {
@@ -42,28 +45,36 @@ internal sealed class OwnedProcess : IDisposable
             start.Environment[key] = value;
         start.Environment["LOCAL_AI_BACKEND"] = backend;
         start.Environment["LOCAL_AI_BACKEND_ACTION"] = action;
+        return start;
+    }
 
+    private OwnedProcess(ProcessStartInfo start, Action<string> log, bool waitAtGate)
+    {
         Process? child = null;
         try
         {
-            var limits = new ExtendedLimit();
-            limits.Basic.LimitFlags = 0x2000; // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-            if (job.IsInvalid || !SetInformationJobObject(job, 9, ref limits, (uint)Marshal.SizeOf<ExtendedLimit>()))
-                throw new Win32Exception();
-            child = Process.Start(start) ?? throw new InvalidOperationException("PowerShell did not start.");
+            child = Process.Start(start) ?? throw new InvalidOperationException("The local runtime did not start.");
             process = child;
-            if (!AssignProcessToJobObject(job, process.Handle))
-                throw new Win32Exception();
+            job.Attach(process);
             captureOutput = Task.WhenAll(ReadLines(process.StandardOutput, log), ReadLines(process.StandardError, log));
-            process.StandardInput.WriteLine("start");
-            process.StandardInput.Close();
+            if (waitAtGate)
+            {
+                process.StandardInput.WriteLine("start");
+                process.StandardInput.Close();
+            }
         }
         catch
         {
             // Closing stdin also releases an unassigned process blocked at the gate.
-            child?.StandardInput.Close();
-            child?.Dispose();
             job.Dispose();
+            if (child is not null)
+            {
+                using (child)
+                {
+                    if (waitAtGate) child.StandardInput.Close();
+                    else if (!child.HasExited) child.Kill(entireProcessTree: true);
+                }
+            }
             throw;
         }
     }
@@ -96,34 +107,4 @@ internal sealed class OwnedProcess : IDisposable
         process.Dispose();
     }
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct BasicLimit
-    {
-        public long PerProcessUserTimeLimit, PerJobUserTimeLimit;
-        public uint LimitFlags;
-        public UIntPtr MinimumWorkingSetSize, MaximumWorkingSetSize;
-        public uint ActiveProcessLimit;
-        public UIntPtr Affinity;
-        public uint PriorityClass, SchedulingClass;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct ExtendedLimit
-    {
-        public BasicLimit Basic;
-        public ulong ReadOperationCount, WriteOperationCount, OtherOperationCount;
-        public ulong ReadTransferCount, WriteTransferCount, OtherTransferCount;
-        public UIntPtr ProcessMemoryLimit, JobMemoryLimit, PeakProcessMemoryUsed, PeakJobMemoryUsed;
-    }
-
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern SafeFileHandle CreateJobObject(IntPtr attributes, string? name);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool SetInformationJobObject(SafeFileHandle job, int kind, ref ExtendedLimit limits, uint size);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool AssignProcessToJobObject(SafeFileHandle job, IntPtr process);
 }

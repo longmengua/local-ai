@@ -2,6 +2,8 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Text.Json;
+using LocalAI.UI;
+using LocalAI.Infrastructure.Storage;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
@@ -25,7 +27,10 @@ internal sealed class DesktopWindow : Form
     private readonly ProgressBar progress = new() { Width = 410, Visible = false };
     private readonly Button setup = ButtonFor("安裝執行元件");
     private readonly Button download = ButtonFor("下載模型");
-    private readonly Button launch = ButtonFor("開啟聊天", true);
+    private readonly Button launch = ButtonFor("舊版聊天室");
+    private readonly Button native = ButtonFor("開啟 Local AI", true);
+    private readonly Button returnToChat = ButtonFor("返回聊天室", true);
+    private readonly Button closeLegacyChat = ButtonFor("結束舊版聊天室");
     private readonly Button cancel = ButtonFor("取消");
     private readonly Button workspaceButton = ButtonFor("選擇工作區");
     private readonly Button storeButton = ButtonFor("選擇模型資料夾");
@@ -70,7 +75,7 @@ internal sealed class DesktopWindow : Form
         {
             if (File.Exists(logPath)) Process.Start(new ProcessStartInfo("notepad.exe") { ArgumentList = { logPath } });
         };
-        setupPage.Controls.AddRange([title, setup, heading, Row(models, library), Row(launch, download, chatOnly),
+        setupPage.Controls.AddRange([title, Row(returnToChat, closeLegacyChat), setup, heading, Row(models, library), Row(native, launch, download, chatOnly),
             Row(workspaceButton, storeButton), folders, Row(cancel, logs), progress, status]);
         var toolbar = Row(settings);
         toolbar.Dock = DockStyle.Top;
@@ -86,6 +91,7 @@ internal sealed class DesktopWindow : Form
         setup.Click += async (_, _) => await Perform(InstallAsync);
         download.Click += async (_, _) => await Perform(DownloadAsync);
         launch.Click += async (_, _) => await Perform(StartChatAsync);
+        native.Click += async (_, _) => await Perform(OpenNativeAsync);
         cancel.Click += (_, _) => operation?.Cancel();
         workspaceButton.Click += (_, _) => ChooseFolder(false);
         storeButton.Click += async (_, _) =>
@@ -97,18 +103,21 @@ internal sealed class DesktopWindow : Form
                     await RefreshAsync(ct);
                 });
         };
-        settings.Click += async (_, _) => await Perform(OpenSettingsAsync);
+        settings.Click += (_, _) => OpenSettings();
+        returnToChat.Click += (_, _) => ShowLegacyChat();
+        closeLegacyChat.Click += async (_, _) => await Perform(CloseLegacyChatAsync);
         Shown += async (_, _) =>
         {
             if (migrationPending) status.Text = "找到舊版資料。請關閉舊版，再按「移轉資料並準備」。";
-            else if (Installed) await Perform(RefreshAsync);
-            else status.Text = "首次啟動請連網安裝執行元件，完成後再選擇要下載的模型。";
+            else if (CoreInstalled) await Perform(ct => OpenNativeAsync(ct, exitOnClose: true));
+            else status.Text = "選擇「開啟 Local AI」，即可安裝 Ollama 並選擇要下載的模型。";
         };
         FormClosing += (_, _) => StopOnClose();
     }
 
-    private bool Installed => File.Exists(Path.Combine(runtime, "desktop-setup-v1")) &&
-        File.Exists(Path.Combine(runtime, "ollama", "ollama.exe")) &&
+    private string OllamaExecutable => Path.Combine(runtime, "ollama", "ollama.exe");
+    private bool CoreInstalled => File.Exists(OllamaExecutable);
+    private bool Installed => File.Exists(Path.Combine(runtime, "desktop-setup-v1")) && CoreInstalled &&
         File.Exists(Path.Combine(runtime, "codex", "bin", "codex.exe")) &&
         File.Exists(Path.Combine(backend, ".venv", "Scripts", "python.exe")) &&
         File.Exists(Path.Combine(runtime, "open-terminal-venv", "Scripts", "open-terminal.exe")) &&
@@ -116,8 +125,12 @@ internal sealed class DesktopWindow : Form
 
     private static Button ButtonFor(string text, bool primary = false) => new()
     {
-        Text = text, AutoSize = true, MinimumSize = new Size(92, 35), Padding = new Padding(10, 1, 10, 1),
-        FlatStyle = FlatStyle.Flat, BackColor = primary ? Color.FromArgb(5, 103, 92) : Color.White,
+        Text = text,
+        AutoSize = true,
+        MinimumSize = new Size(92, 35),
+        Padding = new Padding(10, 1, 10, 1),
+        FlatStyle = FlatStyle.Flat,
+        BackColor = primary ? Color.FromArgb(5, 103, 92) : Color.White,
         ForeColor = primary ? Color.White : Color.FromArgb(23, 43, 54)
     };
 
@@ -130,14 +143,20 @@ internal sealed class DesktopWindow : Form
 
     private void SetControls(bool busy)
     {
-        setup.Enabled = !busy;
+        var legacyActive = assistant is not null;
+        returnToChat.Visible = closeLegacyChat.Visible = legacyActive;
+        returnToChat.Enabled = closeLegacyChat.Enabled = !busy;
+        setup.Enabled = !busy && !legacyActive;
         models.Enabled = workspaceButton.Enabled = storeButton.Enabled = settings.Enabled = !busy && !migrationPending;
-        download.Enabled = launch.Enabled = chatOnly.Enabled = models.Enabled && Installed;
-        launch.BackColor = launch.Enabled ? Color.FromArgb(5, 103, 92) : Color.White;
+        native.Enabled = storeButton.Enabled && !legacyActive;
+        storeButton.Enabled &= !legacyActive;
+        workspaceButton.Enabled &= !legacyActive;
+        launch.Enabled = chatOnly.Enabled = models.Enabled && Installed && !legacyActive;
+        download.Enabled = models.Enabled && CoreInstalled;
         cancel.Enabled = busy;
         progress.Visible = busy;
         progress.Style = ProgressBarStyle.Marquee;
-        setup.Text = migrationPending ? "移轉資料並準備" : Installed ? "修復執行元件" : "安裝執行元件";
+        setup.Text = migrationPending ? "移轉資料並準備" : Installed ? "修復舊版執行元件" : "安裝舊版執行元件";
     }
 
     private async Task Perform(Func<CancellationToken, Task> work)
@@ -181,12 +200,63 @@ internal sealed class DesktopWindow : Form
             preferences = ReadPreferences();
             models.Text = preferences.Model ?? string.Empty;
             UpdateFolders();
+            await OpenNativeAsync(cancellation, exitOnClose: true);
+            return;
         }
         status.Text = "正在從官方來源下載 Ollama、Codex 和 Python 元件。";
         using var process = StartProcess("Setup", showStages: true);
         if (await process.WaitAsync(cancellation) != 0)
             throw new InvalidOperationException("執行元件安裝失敗。請查看記錄檔後重試。");
         await RefreshAsync(cancellation);
+    }
+
+    private Task OpenNativeAsync(CancellationToken cancellation) => OpenNativeAsync(cancellation, exitOnClose: true);
+
+    private async Task OpenNativeAsync(CancellationToken cancellation, bool exitOnClose)
+    {
+        if (!CoreInstalled)
+        {
+            if (MessageBox.Show(this, "安裝原生聊天所需的 Ollama？", "Local AI", MessageBoxButtons.OKCancel) != DialogResult.OK)
+                return;
+            await InstallModuleAsync("Core", cancellation);
+        }
+        var installed = await RefreshAsync(cancellation);
+        var defaultModel = installed.FirstOrDefault(name => name.Equals(models.Text, StringComparison.OrdinalIgnoreCase)) ??
+            installed.FirstOrDefault();
+        var importWarning = false;
+        if (defaultModel is not null && !File.Exists(Path.Combine(runtime, "native-history-import-v1")))
+        {
+            try
+            {
+                await Task.Run(() => LegacyConversationImporter.ImportAsync(runtime, defaultModel, installed, cancellation), cancellation);
+                File.WriteAllText(Path.Combine(runtime, "native-history-import-v1"), "1");
+            }
+            catch (Exception error) when (error is IOException or InvalidDataException or JsonException or UnauthorizedAccessException)
+            {
+                Log(error.ToString());
+                importWarning = true;
+            }
+        }
+        using var window = new NativeChatWindow(ollama, runtime, ModelPort, installed,
+            defaultModel, WorkspaceFolder,
+            token => InstallModuleAsync("Codex", token));
+        if (importWarning) MessageBox.Show(this, "部分舊對話無法匯入。來源資料已保留，可從舊版入口查看。", "Local AI");
+        Hide();
+        window.ShowDialog(this);
+        if (window.CompatibilityRequested)
+        {
+            Show();
+            status.Text = Installed ? "可以開啟舊版聊天室。" : "可選擇安裝舊版聊天室所需元件。";
+        }
+        else if (exitOnClose) Close();
+        else Show();
+    }
+
+    private async Task InstallModuleAsync(string action, CancellationToken cancellation)
+    {
+        using var process = StartProcess(action, showStages: true);
+        if (await process.WaitAsync(cancellation) != 0)
+            throw new InvalidOperationException("執行元件安裝失敗。請查看記錄檔後重試。");
     }
 
     private async Task<string[]> RefreshAsync(CancellationToken cancellation)
@@ -211,7 +281,21 @@ internal sealed class DesktopWindow : Form
         modelServer?.Dispose();
         RequireAvailablePort(ModelPort);
         Directory.CreateDirectory(ModelFolder);
-        modelServer = StartProcess("Ollama");
+        var start = new ProcessStartInfo(OllamaExecutable)
+        {
+            WorkingDirectory = runtime,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            ArgumentList = { "serve" }
+        };
+        start.Environment["OLLAMA_HOST"] = $"127.0.0.1:{ModelPort}";
+        start.Environment["OLLAMA_MODELS"] = ModelFolder;
+        start.Environment["OLLAMA_NO_CLOUD"] = "1";
+        start.Environment["OLLAMA_CONTEXT_LENGTH"] = "16384";
+        start.Environment["OLLAMA_NOPRUNE"] = "1";
+        modelServer = new OwnedProcess(start, Log);
         try
         {
             while (!modelServer.HasExited)
@@ -341,8 +425,25 @@ internal sealed class DesktopWindow : Form
         Process.Start(new ProcessStartInfo(chrome) { ArgumentList = { uri.AbsoluteUri } });
     }
 
-    private async Task OpenSettingsAsync(CancellationToken cancellation)
+    private void OpenSettings()
     {
+        chatPage.Hide();
+        setupPage.Show();
+        status.Text = "返回聊天室可繼續目前的對話。要套用新的舊版啟動設定時，可先結束聊天室。";
+        returnToChat.Focus();
+    }
+
+    private void ShowLegacyChat()
+    {
+        if (assistant is null) return;
+        setupPage.Hide();
+        chatPage.Show();
+        web.Focus();
+    }
+
+    private async Task CloseLegacyChatAsync(CancellationToken cancellation)
+    {
+        web.Source = new Uri("about:blank");
         web.Source = new Uri("about:blank");
         chatPage.Hide();
         setupPage.Show();

@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <EnableNETAnalyzers>true</EnableNETAnalyzers>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit.v3" Version="3.2.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" PrivateAssets="all" />
+    <Compile Include="../../desktop/OllamaClient.cs" Link="OllamaClient.cs" />
+    <Compile Include="../../desktop/Infrastructure/Storage/ConversationStore.cs" Link="ConversationStore.cs" />
+    <Compile Include="../../desktop/Infrastructure/Storage/LegacyConversationImporter.cs" Link="LegacyConversationImporter.cs" />
+    <Compile Include="../../desktop/Infrastructure/Storage/LegacyWebUiDatabase.cs" Link="LegacyWebUiDatabase.cs" />
+    <Compile Include="../../desktop/Infrastructure/Codex/JsonRpcStdio.cs" Link="JsonRpcStdio.cs" />
+    <Compile Include="../../desktop/Infrastructure/Codex/ApprovalPolicy.cs" Link="ApprovalPolicy.cs" />
+    <Compile Include="../../desktop/Infrastructure/Codex/AgentTurnEvidence.cs" Link="AgentTurnEvidence.cs" />
+  </ItemGroup>
+</Project>

@@ -23,4 +23,8 @@ reports/PHASE1_FINAL_REPORT.md
 .venv-before-rename/
 /desktop/bin/
 /desktop/obj/
+/tests/native/bin/
+/tests/native/obj/
+/tests/dotnet/bin/
+/tests/dotnet/obj/
 /dist/

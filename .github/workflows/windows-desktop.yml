@@ -1,0 +1,44 @@
+name: Windows desktop
+
+on:
+  push:
+    branches: [master, refactor/native-desktop-runtime]
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Check C# formatting
+        run: dotnet format whitespace desktop/LocalAI.csproj --verify-no-changes
+      - name: Build desktop and protocol check
+        run: |
+          dotnet build desktop/LocalAI.csproj -c Release -warnaserror
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dotnet build tests/native/LocalAI.ProtocolCheck.csproj -c Release -warnaserror
+      - name: Run CPU-only unit tests
+        run: dotnet test tests/dotnet/LocalAI.Tests.csproj -c Release
+      - name: Test migration with isolated data
+        shell: powershell
+        run: ./tests/windows/Test-DesktopMigration.ps1
+      - name: Test MSI install, upgrade, rollback and uninstall
+        shell: powershell
+        run: ./tests/windows/Test-InstallerLifecycle.ps1
+      - name: Build MSI
+        shell: powershell
+        run: ./desktop/Build-Installer.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LocalAI-Windows-x64
+          path: dist/LocalAI-Windows-x64.msi
+          if-no-files-found: error

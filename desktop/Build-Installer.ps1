@@ -1,8 +1,15 @@
-param([string]$OutputDirectory)
+param(
+    [string]$OutputDirectory,
+    [Guid]$FixtureCode = [Guid]::Empty,
+    [ValidatePattern('^\d+\.\d+\.\d+$')][string]$FixtureVersion = '1.0.0',
+    [switch]$FixtureFailure
+)
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 if (!$OutputDirectory) { $OutputDirectory = Join-Path $root 'dist' }
+if ($FixtureFailure -and $FixtureCode -eq [Guid]::Empty) { throw 'A rollback fixture requires an isolated upgrade code.' }
+if ($FixtureCode -eq [Guid]'CFFDC685-92B9-492A-A879-39827826D400') { throw 'A fixture cannot use the production upgrade code.' }
 $build = Join-Path $root '.runtime/desktop-build'
 $wixDir = Join-Path $build 'wix'
 $wix = Join-Path $wixDir 'wix.exe'
@@ -39,10 +46,18 @@ try {
     New-Item -ItemType Directory -Path $migration | Out-Null
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Migrate-LocalAI.ps1') -Destination $migration
     Copy-Item -LiteralPath (Join-Path $root 'scripts/windows/Update-LocalAIEnv.ps1') -Destination $migration
+    if ($FixtureCode -ne [Guid]::Empty) {
+        [IO.File]::WriteAllText((Join-Path $payload 'fixture-build.txt'), $FixtureVersion)
+    }
 
     Push-Location $PSScriptRoot
     try {
-        & $wix build -arch x64 -pdbtype none -d "Payload=$payload" -out (Join-Path $OutputDirectory 'LocalAI-Windows-x64.msi') Installer.wxs
+        $options = @()
+        if ($FixtureCode -ne [Guid]::Empty) {
+            $options += @('-d', "FixtureCode={$FixtureCode}", '-d', "FixturePath=LocalAI-Fixture-$FixtureCode", '-d', "FixtureVersion=$FixtureVersion")
+            if ($FixtureFailure) { $options += @('-d', 'FixtureFailure=1') }
+        }
+        & $wix build -arch x64 -pdbtype none -d "Payload=$payload" @options -out (Join-Path $OutputDirectory 'LocalAI-Windows-x64.msi') Installer.wxs
         if ($LASTEXITCODE) { throw 'MSI packaging failed.' }
     } finally { Pop-Location }
 } finally {
