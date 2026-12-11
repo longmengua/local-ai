@@ -1,4 +1,6 @@
-# 安裝計畫
+# 初期 EAEP 安裝計畫
+
+這是早期選擇 Ubuntu 的實驗紀錄。Local AI 的新電腦安裝流程見 [Windows 搭建教材](local-codex-architecture.html)。
 
 Windows 盤點顯示 WSL2 已存在，只有停止中的 docker-desktop。經核准後執行 scripts/windows/setup_wsl.ps1 -Apply，再以 wsl -d Ubuntu-24.04 首次初始化 Linux 使用者。專案移到 ~/projects/exchange-ai-platform，使用 Linux 原生檔案系統。先測 /dev/dxg、/usr/lib/wsl/lib/nvidia-smi、記憶體、核心數、Swap 與磁碟。
 

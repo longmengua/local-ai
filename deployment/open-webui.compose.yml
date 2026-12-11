@@ -12,12 +12,19 @@ services:
       OLLAMA_BASE_URL: http://host.docker.internal:11434
       ENABLE_OLLAMA_API: "true"
       ENABLE_OPENAI_API: "false"
+      MACHINE_CONNECTIONS: "${LOCAL_AI_MACHINE_CONNECTIONS:-[]}"
+      DEFAULT_MODELS: "${LOCAL_AI_DEFAULT_MODEL:-qwen2.5-coder:7b}"
+      ENABLE_TOOL_PERMISSIONS: "true"
+      ENABLE_TOOL_PERMISSIONS_AUTO: "true"
       OFFLINE_MODE: "true"
       ENABLE_WEB_SEARCH: "false"
       # 服務啟動時由 Compose 控制 Provider 設定。聊天資料仍由下方掛載保存。
       ENABLE_PERSISTENT_CONFIG: "false"
       WEBUI_AUTH: "false"
+      WEBUI_NAME: "Local AI"
     # 相對於 Compose 檔案所在的 deployment/，方便整個專案一起搬移。
     volumes:
       - ../.runtime/open-webui-data:/app/backend/data
+      - ../.runtime/open-webui-index.html:/app/build/index.html:ro
+      - ./open-webui-agent-default.js:/app/build/open-webui-agent-default.js:ro
     restart: "no"

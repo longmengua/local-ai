@@ -29,7 +29,7 @@ def render(title, data):
     return f"""<!doctype html>
 <html lang="zh-Hant"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{title} | EAEP</title>
+<title>{title} | Local AI</title>
 <style>
 :root{{color-scheme:dark;background:#0b1320;color:#e8eff8;font:16px system-ui;line-height:1.65}}
 body{{max-width:1100px;margin:0 auto;padding:clamp(1rem,4vw,3rem)}}
@@ -41,7 +41,7 @@ dt{{font-weight:650}} dd{{margin:0 0 .3rem;overflow-wrap:anywhere}} dd dl{{paddi
 strong{{border-radius:.3rem;padding:.1em .45em;background:#233349}}
 .PASS{{color:#92eab4}}.FAIL{{color:#ff9b9b}}.WARNING,.BLOCKED{{color:#ffd284}}
 </style></head><body>
-<header><small>Exchange AI Engineering Platform · 2026-12-07</small><h1>{title}</h1></header>
+<header><small>Local AI</small><h1>{title}</h1></header>
 <main>{table(data)}</main></body></html>"""
 
 

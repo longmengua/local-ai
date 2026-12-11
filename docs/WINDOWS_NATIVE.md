@@ -1,4 +1,6 @@
-# EAEP Windows 原生環境
+# Local AI｜Windows 原生研發環境
+
+這份文件保留 Gateway 與早期模型的研發驗證。現行 Codex 和 9B 的安裝見 [Windows 搭建教材](local-codex-architecture.html)。
 
 Windows 11 可原生執行 PyTorch CUDA、Ollama 與 FastAPI。WSL2 提供一套由 Windows 託管的 Linux 環境，可執行 Bash、Linux 套件與網路 namespace，並透過 Windows NVIDIA 驅動取得 GPU。這次先以 Windows 驗證推論基礎，Linux 部署及 namespace 測試仍屬原驗收範圍。
 

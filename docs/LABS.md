@@ -44,7 +44,7 @@ $payload | curl.exe -sS -N -H "Content-Type: application/json" --data-binary "@-
 
 ## 實驗 3：驗證安全政策與測試替身
 
-先確認已在本機建立 `.venv`，例如執行 `./Setup-EAEP.ps1`。以下不需要啟動模型。
+先確認已在本機建立 `.venv`，例如執行 `./Setup-LocalAI.ps1 -SkipOpenTerminal`。以下不需要啟動模型。
 
 ```powershell
 ..venvScriptspython.exe -m pytest tests/unit tests/security -q

@@ -24,7 +24,7 @@ def main():
         }).raise_for_status().json()
         client.headers["Authorization"] = f"Bearer {session['token']}"
         models = client.get("/api/models").raise_for_status().json()["data"]
-        assert {item["id"] for item in models} == {MODEL}
+        assert MODEL in {item["id"] for item in models}
         request = {"model": MODEL, "messages": [
             {"role": "user", "content": "Reply with the word READY."},
         ], "stream": True}

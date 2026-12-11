@@ -1,6 +1,6 @@
 HTML = r"""<!doctype html><html lang="zh-Hant"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>本機程式開發助手</title><style>
+<title>Local AI</title><style>
 body{background:#0d1724;color:#e7f1ff;font:16px system-ui;margin:5vw auto;width:min(90%,1050px)}
 h1{font-size:2.4rem} main{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:1rem}
 section{border:1px solid #304b65;border-radius:12px;background:#142337;padding:1rem}
@@ -10,7 +10,7 @@ background:#0d1724;border:1px solid #476581;border-radius:.5rem;padding:.65rem}
 button{background:#1b536d;justify-self:start;cursor:pointer}
 button:disabled{opacity:.55;cursor:wait} .chat{grid-column:1/-1}
 output{display:block;white-space:pre-wrap;overflow-wrap:anywhere;padding-top:1rem}
-</style><h1>本機程式開發助手</h1><main>
+</style><h1>Local AI</h1><main>
 <section class="chat"><h2>本機模型對話</h2>
 <form id="chat"><label for="prompt">提示詞</label>
 <textarea id="prompt" rows="3" maxlength="65536" required></textarea>

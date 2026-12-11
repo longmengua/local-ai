@@ -76,7 +76,7 @@ def create_app(settings: Settings | None = None, provider: Provider | None = Non
             app.state.provider = ollama
             yield
 
-    app = FastAPI(title="Local Coding Assistant", lifespan=lifespan, docs_url=None, redoc_url=None)
+    app = FastAPI(title="Local AI", lifespan=lifespan, docs_url=None, redoc_url=None)
     # Host 檢查與 Uvicorn 的監聽位址互補，各自處理不同層的限制。
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
 

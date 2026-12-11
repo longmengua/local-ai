@@ -97,8 +97,9 @@ def main():
             probe.bind(("127.0.0.1", port))
     env = {
         **os.environ, "OLLAMA_HOST": "127.0.0.1:11434", "OLLAMA_NO_CLOUD": "1",
+        # Agent instructions, tool schemas and file results share this context window.
+        "OLLAMA_CONTEXT_LENGTH": os.environ.get("OLLAMA_CONTEXT_LENGTH", "16384"),
         "OLLAMA_NUM_PARALLEL": "1", "OLLAMA_MAX_LOADED_MODELS": "1", "OLLAMA_MODELS": str(models),
-        "OLLAMA_CONTEXT_LENGTH": "4096",
     }
     commands = [
         ("ollama", [str(executable), "serve"], env),
@@ -167,7 +168,7 @@ def main():
         print(report)
         (ROOT / "reports/windows_native_smoke.json").write_text(report, encoding="utf-8")
         if args.serve:
-            print("EAEP ready at http://127.0.0.1:8000. Press Ctrl+C to stop.", flush=True)
+            print("Local AI API ready at http://127.0.0.1:8000. Press Ctrl+C to stop.", flush=True)
             while all(process.poll() is None for process in processes):
                 time.sleep(0.5)
             raise RuntimeError("A local service exited")

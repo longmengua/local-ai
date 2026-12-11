@@ -1,0 +1,36 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="Local AI"
+           Manufacturer="Local AI"
+           Version="1.1.0"
+           UpgradeCode="{CFFDC685-92B9-492A-A879-39827826D400}"
+           Scope="perUser">
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of Local AI is installed." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+    <Icon Id="AppIcon" SourceFile="LocalAI.ico" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <!-- Keep the install root stable so existing models, chats and virtual environments keep their paths. -->
+      <Directory Id="InstallFolder" Name="LocalCodingAssistant" />
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="AssistantMenuFolder" Name="Local AI">
+        <Component Id="StartMenuShortcut" Guid="{91E82419-6ECE-4AD1-88E3-D7B2608AB2CF}">
+          <Shortcut Id="AppShortcut" Name="Local AI"
+                    Target="[InstallFolder]LocalAI.exe" WorkingDirectory="InstallFolder" Icon="AppIcon" />
+          <RemoveFolder Id="RemoveStartMenuFolder" On="uninstall" />
+          <RegistryValue Root="HKCU" Key="Software\LocalAI" Name="Shortcut" Type="integer" Value="1" KeyPath="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+
+    <ComponentGroup Id="PayloadFiles" Directory="InstallFolder">
+      <Files Include="$(Payload)\**" />
+    </ComponentGroup>
+    <Feature Id="Complete" Title="Local AI" Level="1">
+      <ComponentGroupRef Id="PayloadFiles" />
+      <ComponentRef Id="StartMenuShortcut" />
+    </Feature>
+  </Package>
+</Wix>

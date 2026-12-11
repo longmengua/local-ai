@@ -1,4 +1,6 @@
-# Phase 1 進度
+# 初期 EAEP Phase 1 驗證紀錄
+
+這份文件保存開發初期的機器和模型驗證。Local AI 的 Windows、Codex 與 9B 路線見 [Windows 搭建教材](local-codex-architecture.html)。
 
 ## Windows 原生分支
 

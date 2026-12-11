@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>從零搭建 Local AI｜Windows 實作教材</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --paper:#f4f6fa; --surface:#fff; --ink:#162337; --muted:#42566d;
+      --line:#ccd6e2; --blue:#144b84; --teal:#0b6356;
+      font-family: system-ui, "Microsoft JhengHei", sans-serif;
+    }
+    * { box-sizing:border-box; }
+    body { margin:0; color:var(--ink); background:var(--paper); line-height:1.7; overflow-wrap:anywhere; }
+    header { background:#11243c; color:white; padding:3rem 1.25rem 2.75rem; }
+    .wrap { width:min(100%, 69rem); margin-inline:auto; }
+    h1,h2,h3,p,figure { margin-top:0; }
+    figure { margin-inline:0; }
+    h1 { font-size:clamp(2rem, 6vw, 3.5rem); line-height:1.15; margin-bottom:1rem; letter-spacing:-.035em; }
+    h2 { font-size:1.55rem; line-height:1.3; margin-bottom:.6rem; }
+    h3 { font-size:1rem; margin-bottom:.35rem; }
+    header p { color:#d6e9fc; max-width:46rem; margin-bottom:1.1rem; }
+    nav { display:flex; flex-wrap:wrap; gap:.5rem 1.25rem; }
+    nav a { color:#bce3ff; text-underline-offset:.25em; }
+    main { padding:1.5rem 1.25rem 3.5rem; }
+    section { margin:0 0 1.4rem; padding:clamp(1rem, 3vw, 1.75rem); border:1px solid var(--line);
+      border-radius:1rem; background:var(--surface); }
+    code { font-family:Consolas, ui-monospace, monospace; font-size:.92em; color:#124572; }
+    .lead, figcaption, .note { color:var(--muted); }
+    .flow { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:1.25rem; padding:0;
+      margin:1.25rem 0 .75rem; list-style:none; }
+    .flow li { position:relative; padding:.85rem .75rem; border:1px solid #a6bdd5;
+      border-top:4px solid var(--blue); border-radius:.6rem; background:#eef5ff; }
+    .flow li:nth-child(n+3) { border-color:#a0cec2; border-top-color:var(--teal); background:#eef8f4; }
+    .flow li:not(:last-child)::after { content:"⇄"; position:absolute; right:-1.15rem; top:42%;
+      width:1rem; color:var(--blue); text-align:center; font-weight:bold; }
+    .flow strong,.flow span { display:block; }
+    .flow span { font-size:.83rem; color:var(--muted); }
+    .workspace { padding:.8rem 1rem; border-left:4px solid var(--teal); background:#eef8f4; margin:.7rem 0; }
+    .commands { position:relative; margin:1rem 0; }
+    pre { margin:0; padding:1.05rem; border-radius:.6rem; background:#14283f; color:#eef6ff; overflow:auto; }
+    pre code { color:inherit; font-size:.88rem; }
+    .commands button { position:absolute; top:.45rem; right:.45rem; padding:.3rem .6rem; color:#17426f;
+      background:#ecf5ff; border:1px solid #92b1cd; border-radius:.35rem; font:inherit; font-size:.8rem; cursor:pointer; }
+    .commands pre:has(+button) { padding-top:2.55rem; }
+    .check { padding:.55rem .8rem; background:#eef8f4; border-radius:.4rem; color:#194e44; }
+    .subheading { margin:1.15rem 0 .35rem; }
+    details { border:1px solid var(--line); border-radius:.5rem; margin:.5rem 0; padding:.6rem .85rem; }
+    details[open] { background:#f8fbff; }
+    summary { cursor:pointer; font-weight:700; color:var(--blue); }
+    details p { margin:.55rem 0 .15rem; }
+    dl { display:grid; grid-template-columns:minmax(7rem, 1fr) 3fr; margin:0; }
+    dt,dd { margin:0; padding:.55rem .4rem; border-bottom:1px solid var(--line); }
+    dt { font-weight:700; }
+    ul { padding-left:1.35rem; }
+    li + li { margin-top:.28rem; }
+    .flow li + li { margin-top:0; }
+    .small { font-size:.9rem; }
+    a:focus-visible, summary:focus-visible, button:focus-visible { outline:3px solid #087eab; outline-offset:3px; }
+    @media (max-width:780px) {
+      .flow { grid-template-columns:1fr; gap:1.3rem; }
+      .flow li:not(:last-child)::after { content:"↕"; right:auto; top:auto; left:50%; bottom:-1.43rem; }
+    }
+    @media (max-width:450px) {
+      dl { grid-template-columns:1fr; }
+      dt { border:0; padding-bottom:0; }
+    }
+    @media print {
+      body { background:#fff; }
+      header { background:#fff; color:var(--ink); padding:1rem 0; }
+      header p { color:var(--muted); }
+      nav { display:none; }
+      main { padding:0; }
+      section { break-inside:avoid; }
+      pre { white-space:pre-wrap; }
+      .commands button { display:none; }
+      details:not([open]) > :not(summary) { display:block; content-visibility:visible; }
+      .flow { grid-template-columns:repeat(5,minmax(0,1fr)); }
+      .flow li:not(:last-child)::after { content:"⇄"; right:-1.15rem; left:auto; top:42%; bottom:auto; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <h1>從零搭建 Local AI</h1>
+      <p>用一台新的 Windows 電腦，裝好本機模型、開發代理和聊天網頁。做完後，你可以在 <strong>localhost:3000</strong> 請 AI 讀專案、改檔案、跑測試。</p>
+      <nav aria-label="教材導覽">
+        <a href="#architecture">先看架構</a>
+        <a href="#prepare">準備電腦</a>
+        <a href="#build">照步驟搭建</a>
+        <a href="#check">驗收與排錯</a>
+        <a href="#move">開機與移植</a>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap">
+    <section id="architecture" aria-labelledby="architecture-title">
+      <h2 id="architecture-title">先弄清楚要裝什麼</h2>
+      <p class="lead">Open WebUI 提供聊天室，Codex 負責操作電腦，Ollama 負責跑模型。這些服務都在 Windows 執行，所以 Docker Desktop 關閉時，聊天和核准仍然可用。</p>
+      <figure>
+        <ol class="flow" aria-label="從瀏覽器到本機模型的連線順序">
+          <li><strong>Chrome</strong><code>localhost:3000</code><span>開啟聊天室</span></li>
+          <li><strong>Open WebUI</strong><code>127.0.0.1:3000</code><span>在 Windows 顯示對話和核准卡片</span></li>
+          <li><strong>Open Terminal</strong><code>11441</code><span>在 Windows 啟動 Codex、傳送訊息</span></li>
+          <li><strong>Codex App Server</strong><code>標準輸入／輸出</code><span>管理對話、讀寫檔案、執行命令</span></li>
+          <li><strong>Ollama</strong><code>11434/v1/responses</code><span>在 Windows 執行 Qwen 3.5 9B</span></li>
+        </ol>
+        <div class="workspace"><strong>專案檔案在哪裡？</strong> Codex 直接操作 Windows 的工作資料夾，Ollama 也在這台電腦推論。</div>
+        <figcaption class="small">Chrome 連到 <code>localhost:3000</code>。Open WebUI 用 <code>127.0.0.1:11441</code> 連到 Open Terminal，Codex 用 <code>127.0.0.1:11434/v1</code> 連到 Ollama。</figcaption>
+      </figure>
+      <p>當你請 AI 跑測試，模型會提出工具呼叫，Codex 檢查工作目錄和權限後執行，再把命令結果送回模型。需要你核准時，Open WebUI 會顯示核准卡片。<code>Start-LocalRuntime.ps1</code> 還會啟動本機開發 API <code>8000</code>，上圖的聊天路徑直接連 Ollama。</p>
+      <p>啟動桌面程式時，代理可用應用程式名稱查找 Windows 開始功能表的捷徑。工具權限設為「完整權限」時，Codex 以目前 Windows 帳戶直接執行命令。使用需要核准的模式時，日常開發在 MXC 沙箱內執行，主機核准卡片會顯示命令和工作目錄。Windows 自身的管理員核准照常適用。</p>
+      <p>回覆結束前，<code>task_completion.py</code> 用本機模型分辨說明與操作請求，並檢查工具結果。若操作還缺實際執行或驗證，會在原對話自動續跑一次，沿用該對話的工具權限。拒絕或逾時會停止該輪的續跑。</p>
+    </section>
+    <section id="prepare" aria-labelledby="prepare-title">
+      <h2 id="prepare-title">1．準備新電腦</h2>
+      <p>這份教材以 <strong>Windows 11 x64</strong> 為例。首次安裝會下載 Python 套件和模型。原機以 RTX 5060 Ti 16 GB 驗證 9B 與 64K 上下文。換成其他硬體時，請以實測的顯示記憶體、速度和穩定度為準。</p>
+      <dl>
+        <dt>Docker Desktop（選用）</dt><dd>要讓代理操作 Docker 時才需安裝。使用 Linux 容器模式時，依所選的 Docker 後端設定 WSL 2 或 Hyper-V。 <a href="https://docs.docker.com/desktop/setup/install/windows-install/">Docker 官方安裝</a></dd>
+        <dt>Git、uv</dt><dd>Git 用來取程式碼，uv 依鎖定檔安裝 Python 3.12.16 和套件。兩個指令都要能在新 PowerShell 視窗執行。 <a href="https://git-scm.com/install/windows">Git</a> · <a href="https://docs.astral.sh/uv/getting-started/installation/">uv</a></dd>
+        <dt>Codex CLI、Chrome</dt><dd>安裝 Windows 的官方 Codex CLI，確認 PATH 找得到 <code>codex.exe</code>。Chrome 用來開啟本機網頁。 <a href="https://developers.openai.com/codex/cli">Codex 官方安裝</a> · <a href="https://www.google.com/chrome/">Chrome</a></dd>
+        <dt>Ollama 可攜壓縮包</dt><dd>取得 Windows x64 的 <code>ollama-windows-amd64.zip</code>。原機使用 v0.40.21。Windows 會直接跑這份執行檔。 <a href="https://github.com/ollama/ollama/releases/tag/v0.40.21">已驗證版本</a> · <a href="https://docs.ollama.com/windows#standalone-cli">Ollama Windows 說明</a></dd>
+      </dl>
+      <p class="subheading">在 PowerShell 確認工具可用。</p>
+      <div class="commands"><pre><code>git --version
+uv --version
+codex --version</code></pre></div>
+      <p class="check">三個指令都會印出版本。</p>
+    </section>
+    <section id="build" aria-labelledby="build-title">
+      <h2 id="build-title">2．取回專案並安裝依賴</h2>
+      <p><strong>先從原機複製最新版專案，或解壓移植包。</strong> 新版啟動腳本、Modelfile 和驗收工具仍在原機的工作資料夾。手動複製時帶上未提交的程式檔案，略過 <code>.runtime</code>、<code>.venv</code> 和 <code>logs</code>。有本機金鑰或 <code>.env</code> 的話，留在私有備份。</p>
+      <p>等新版檔案同步到 GitHub 後，就可以改用下列指令。先在新電腦設定 GitHub SSH 存取權，再從你想存放專案的父資料夾執行。</p>
+      <div class="commands"><pre><code>git clone &lt;你的遠端儲存庫 URL&gt; local-ai
+cd local-ai</code></pre></div>
+      <p>進到新電腦的專案根目錄，確認有 <code>Start-CodexTerminal.ps1</code>、<code>Start-LocalAI.ps1</code> 和 <code>deployment/codex-64k.Modelfile</code>。用一支指令建立專案、Open Terminal 和 Open WebUI 的三組 Python 環境。</p>
+      <div class="commands"><pre><code>.\Setup-LocalAI.ps1</code></pre></div>
+      <p>若 PowerShell 提示指令碼執行政策封鎖，在正在用的視窗執行 <code>Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned</code>。後續若換視窗遇到相同提示，在該視窗同樣設定即可。</p>
+      <p class="check"><code>.venv</code>、<code>.runtime/open-terminal-venv</code> 和 <code>.runtime/open-webui-venv</code> 都已建立，就可以繼續。</p>
+
+      <h3 class="subheading">檢查 Codex 能用 Windows 沙箱</h3>
+      <div class="commands"><pre><code>codex -c windows.sandbox=mxc sandbox --include-managed-config --permission-profile :workspace -- cmd.exe /d /c echo MXC_OK</code></pre></div>
+      <p class="check">指令應印出 <code>MXC_OK</code>。若失敗，先確認 Windows 更新及裝置支援，因為本專案的 Windows Codex 啟動設定使用 MXC。 <a href="https://learn.chatgpt.com/docs/windows/windows-sandbox">Windows 沙箱說明</a></p>
+    </section>
+    <section id="model" aria-labelledby="model-title">
+      <h2 id="model-title">3．啟動 Ollama，下載模型</h2>
+      <p>把整份 Ollama 壓縮包解壓到專案的 <code>.runtime\ollama</code>，保留其中的 <code>lib</code> 資料夾。預設下載位置可直接用下列指令。啟動後先保留這個 PowerShell 視窗。</p>
+      <div class="commands"><pre><code>$ollamaZip = Join-Path $env:USERPROFILE 'Downloads\ollama-windows-amd64.zip'
+Expand-Archive -LiteralPath $ollamaZip -DestinationPath .\.runtime\ollama
+if (!(Test-Path .\.runtime\ollama\ollama.exe)) { throw 'ollama.exe is missing' }
+.\Start-LocalRuntime.ps1</code></pre></div>
+      <p>另外開一個 PowerShell，<strong>進到同一個專案根目錄</strong>。確認本機服務有回應後，下載模型，再用專案附的 Modelfile 建立 64K 設定。這個設定沿用下載好的權重。</p>
+      <div class="commands"><pre><code>Invoke-RestMethod http://127.0.0.1:11434/api/version
+$env:OLLAMA_HOST = '127.0.0.1:11434'
+&amp; .\.runtime\ollama\ollama.exe pull qwen3.5:9b-q4_K_M
+&amp; .\.runtime\ollama\ollama.exe create local-codex-9b:64k -f deployment/codex-64k.Modelfile
+&amp; .\.venv\Scripts\python.exe scripts/windows/local_codex_profile.py local-codex-9b:64k --verify-tools</code></pre></div>
+      <p class="check">最後應印出 <code>PASS: native function call, typed arguments and result replay</code>。這一步驗證模型會提出可執行的工具呼叫，也會把工具結果用在下一步。</p>
+    </section>
+    <section id="launch" aria-labelledby="launch-title">
+      <h2 id="launch-title">4．把模型、Codex 和網頁接起來</h2>
+      <p>保持 Ollama 視窗開啟，在剛才第二個 PowerShell 視窗執行下列指令。啟動器會建立 Codex 的獨立設定，開啟 Open Terminal 和 Open WebUI，再把新對話的預設模型設好。</p>
+      <div class="commands"><pre><code>.\Start-LocalAI.ps1 -NoWindow -CodexModel local-codex-9b:64k -CodexContext 65536
+Invoke-RestMethod http://127.0.0.1:3000/api/local-assistant/health</code></pre></div>
+      <p>健康檢查的 <code>status</code> 和 <code>host_approval</code> 顯示 <code>True</code> 後，開 <a href="http://localhost:3000/">localhost:3000</a>，點「新增對話」，確認看到 Windows Codex 與 <code>local-codex-9b:64k</code>。網頁只在本機提供單人存取。</p>
+      <details><summary>啟動器替我設定了什麼？</summary>
+        <ul>
+          <li><code>Start-CodexTerminal.ps1</code> 讓 Open Terminal 在 <code>11441</code> 啟動本機 Codex。</li>
+          <li><code>scripts/windows/local_codex_profile.py</code> 產生 <code>.runtime/codex-terminal-11441/config.toml</code> 與 <code>models.json</code>，把本機模型登記給 Codex，並指定 Ollama 的 Responses API、工作區寫入權限及 Windows MXC 沙箱。</li>
+          <li><code>scripts/windows/start_webui.py</code> 在 Windows 啟動 Open WebUI。<code>webui_host_approval.py</code> 把 Windows 主機命令接到網頁的單次核准卡片。</li>
+          <li><code>.runtime/codex-default.json</code> 保存這次選定的模型與上下文，後續啟動會沿用。</li>
+        </ul>
+      </details>
+    </section>
+    <section id="check" aria-labelledby="check-title">
+      <h2 id="check-title">5．驗收，確認真的能操作電腦</h2>
+      <p>先在測試工作區跑完整驗收。它會建立兩個合成專案和測試聊天，檢查讀檔、核准、改檔、跑測試與同一對話續聊。測試檔案會放在 <code>.runtime/codex-fixtures</code>。</p>
+      <div class="commands"><pre><code>&amp; .\.venv\Scripts\python.exe scripts/windows/verify_local_codex_webui.py --machine local-codex</code></pre></div>
+      <p class="check">兩組測試各印出四個 <code>PASS WebUI Codex turn</code> 就通過。再用瀏覽器開新對話，確定啟動器選好的代理也出現在你的畫面。</p>
+      <p>驗證主機層的核准時，執行下列檢查。它只對預期的測試命令送出核准或拒絕。Docker Desktop 處於停止狀態時，加 <code>--docker-cold-start</code> 可額外驗證它從停止到啟動。</p>
+      <div class="commands"><pre><code>&amp; .\.venv\Scripts\python.exe scripts/windows/verify_host_approval.py</code></pre></div>
+      <h3 class="subheading">哪一步壞了，就先查哪裡</h3>
+      <dl>
+        <dt>3000 已被舊容器占用</dt><dd>停止舊版 Open WebUI 容器後再啟動 Windows 版。由舊版升級時，先備份 <code>.runtime/open-webui-data</code>。</dd>
+        <dt>11434 無回應</dt><dd>確認第一個 PowerShell 視窗仍在執行 <code>Start-LocalRuntime.ps1</code>，查看 <code>logs/native-ollama.log</code>。</dd>
+        <dt>模型工具驗收失敗</dt><dd>先核對模型名稱、Ollama 版本與推論設定。在通過工具驗收前，把問題留在模型這一層排查。</dd>
+        <dt>3000 打得開，沒有 Windows Codex</dt><dd>看 <code>logs/start-local-ai.log</code> 與 <code>logs/codex-terminal-error.log</code>，確認 Codex 在 PATH、11441 已啟動，並開一個新對話測試。</dd>
+        <dt>等待核准</dt><dd>看到「等待 Windows 主機核准」後，展開下方卡片確認命令與工作目錄，再按「允許」或「拒絕」。主機命令會等候最多 10 分鐘。逾時會顯示「核准逾時」，需要時可以重新提出任務。</dd>
+      </dl>
+    </section>
+    <section id="move" aria-labelledby="move-title">
+      <h2 id="move-title">6．開機啟動與以後換機</h2>
+      <p>驗收通過後執行 <code>.\Install-Startup.ps1</code>。登入 Windows 時會啟動服務並在 Chrome 開啟本機助手。平常也能手動跑 <code>.\Start-LocalAI.ps1</code>。</p>
+      <dl>
+        <dt>放進 Git</dt><dd>啟動腳本、Compose、Modelfile、<code>uv.lock</code> 和教材，讓新電腦有可重建的材料。</dd>
+        <dt>需要時另外搬</dt><dd><code>.runtime/ollama-models</code> 是模型權重庫，<code>.runtime/open-webui-data</code> 是網頁資料。若要搬 Codex 對話，對應的主機執行狀態位於 <code>.runtime/codex-terminal-11441</code>，裡面也有本機金鑰，請用私有備份。搬聊天資料前先停止相關服務。</dd>
+        <dt>到新電腦重建</dt><dd>重新執行 <code>Setup-LocalAI.ps1</code> 與本教材的啟動指令，建立虛擬環境、機器金鑰及對應新路徑的設定。聊天資料和金鑰適合留在你控制的本機備份。</dd>
+      </dl>
+    </section>
+  </main>
+  <script>
+    for (const block of document.querySelectorAll('.commands')) {
+      const code = block.querySelector('code');
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = '複製指令';
+      button.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(code.textContent);
+          button.textContent = '已複製';
+        } catch {
+          const selection = window.getSelection();
+          const range = document.createRange();
+          range.selectNodeContents(code);
+          selection.removeAllRanges();
+          selection.addRange(range);
+          button.textContent = '已選取，按 Ctrl+C';
+        }
+      });
+      block.append(button);
+    }
+  </script>
+</body>
+</html>

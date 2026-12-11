@@ -21,3 +21,6 @@ benchmarks/results.csv
 *.db-shm
 reports/PHASE1_FINAL_REPORT.md
 .venv-before-rename/
+/desktop/bin/
+/desktop/obj/
+/dist/
