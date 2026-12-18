@@ -13,6 +13,8 @@
     <PackageReference Include="xunit.v3" Version="3.2.2" />
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" PrivateAssets="all" />
     <Compile Include="../../desktop/OllamaClient.cs" Link="OllamaClient.cs" />
+    <Compile Include="../../desktop/ModelSuggestions.cs" Link="ModelSuggestions.cs" />
+    <Compile Include="../../desktop/EnvironmentStatus.cs" Link="EnvironmentStatus.cs" />
     <Compile Include="../../desktop/Infrastructure/Storage/ConversationStore.cs" Link="ConversationStore.cs" />
     <Compile Include="../../desktop/Infrastructure/Storage/LegacyConversationImporter.cs" Link="LegacyConversationImporter.cs" />
     <Compile Include="../../desktop/Infrastructure/Storage/LegacyWebUiDatabase.cs" Link="LegacyWebUiDatabase.cs" />

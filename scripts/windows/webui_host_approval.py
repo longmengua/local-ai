@@ -6,6 +6,7 @@ import json
 import os
 import re
 from contextvars import ContextVar
+from hashlib import sha256
 from pathlib import Path, PureWindowsPath
 from uuid import uuid4
 
@@ -60,6 +61,25 @@ LAUNCH_TOOL = {
         'required': ['name'], 'additionalProperties': False,
     },
 }
+COMPOSE_TOOL = {
+    'type': 'function',
+    'name': 'start_project_compose',
+    'description': (
+        'Start documented Docker Compose services in the selected project workspace. Requires the '
+        'absolute repository root, the existing Compose file, and exact service names from the project docs. '
+        'Checks the configuration before starting, waits for readiness, and stops on failure.'
+    ),
+    'inputSchema': {
+        'type': 'object',
+        'properties': {
+            'project_root': {'type': 'string'},
+            'compose_file': {'type': 'string', 'description': 'Existing path relative to the repository root.'},
+            'services': {'type': 'array', 'items': {'type': 'string'}, 'minItems': 1, 'maxItems': 16},
+        },
+        'required': ['project_root', 'compose_file', 'services'],
+        'additionalProperties': False,
+    },
+}
 APPROVAL_METHOD = 'local/hostCommand/requestApproval'
 APPROVAL_TIMEOUT_SECONDS = 600
 APPROVAL_NOTICE = '\n\n**等待 Windows 主機核准**。請在下方卡片確認命令與工作目錄，再選擇核准或拒絕。\n\n'
@@ -76,18 +96,33 @@ INSTRUCTIONS = (
     'Never claim a host operation ran without its tool result. If approval was declined or timed out, '
     'report that exact outcome and stop host commands for this turn. A rejected approval, a missing '
     'executable or a bad command is not evidence that Windows requires manual startup.'
-    ' For a request to start project services, read that project’s documented startup steps first. '
-    'Check current dependencies with their own status commands on the host. Container availability '
-    'cannot be determined by listing Windows services. Treat old assistant claims as unverified. '
-    'A successful inspection does not start anything. Continue by requesting approval for the '
-    'actual documented start command in the target project directory under the active mode, then verify readiness. '
-    'Use cwd on the host tool or workdir on exec_command to select the project root. '
-    'Do not switch to a different deployment plan or create a launch script on a permission error.'
+    ' For every project service startup, first confirm the selected workspace is the intended project, '
+    'read its README or documented startup instructions, and identify the existing configuration and services. '
+    'If the workspace does not match, report the verified path and ask the user to select it before starting. '
+    'For Docker Compose use start_project_compose, including in Full Access. Never run Compose startup '
+    'through another tool or generate a substitute Compose file. Treat existing configuration and .env '
+    'as read-only during a startup request. For other service managers use the documented '
+    'configuration check and startup command in the verified project directory. '
+    'After the first configuration or startup failure, inspect read-only status and relevant logs, report the '
+    'first actionable error, and stop the startup attempt for this turn. Do not edit or delete configuration '
+    'to make startup pass unless the user separately asks for that repair. '
+    'Treat old assistant claims as unverified and verify readiness before claiming success.'
 )
 
 
 def tool_result(success, message):
     return {'success': success, 'contentItems': [{'type': 'inputText', 'text': message}]}
+
+
+def compose_failure_detail(result):
+    message = result['contentItems'][0]['text']
+    try:
+        command = json.loads(message)
+    except ValueError:
+        return message[:1200]
+    lines = (command.get('stderr') or command.get('stdout') or '').splitlines()
+    errors = [line.strip() for line in lines if re.search(r'(?i)error|failed|denied|timed out', line)]
+    return ('\n'.join(errors[:3] or lines[-3:]) or f"Exit code {command.get('exitCode')}")[:1200]
 
 
 def full_access(metadata):
@@ -166,6 +201,10 @@ async def run_host_command(client, event):
         return tool_result(False, 'Invalid Windows command or justification.')
     if client.host_declined:
         return tool_result(False, 'A host request was declined in this turn. No command ran.')
+    executable_name = PureWindowsPath(argv[0]).stem.casefold()
+    is_compose = executable_name == 'docker-compose' or (executable_name == 'docker' and 'compose' in argv[1:])
+    if is_compose and {'up', 'start', 'restart'}.intersection(argv[1:]):
+        return tool_result(False, 'Use start_project_compose for Compose startup and its preflight checks.')
     directory = args.get('cwd', client.cwd)
     if not isinstance(directory, str) or not directory.strip():
         return tool_result(False, 'The working directory must be a non-empty Windows path.')
@@ -180,21 +219,84 @@ async def run_host_command(client, event):
         shortcut = await asyncio.to_thread(start_menu_shortcut, launch_target, allow_executable_name=True)
         if shortcut is not None:
             return await open_shortcut(client, shortcut, cwd=cwd)
-    lookup = await client.request('command/exec', {
-        'command': [powershell_path(), '-NoProfile', '-NonInteractive', '-Command',
-                    ('Get-Command -Name ([WildcardPattern]::Escape($env:LOCAL_AI_LOOKUP)) -CommandType Application '
-                     '-ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source')],
-        'cwd': cwd, 'env': {'LOCAL_AI_LOOKUP': argv[0]},
-        'sandboxPolicy': {'type': 'workspaceWrite'}, 'timeoutMs': 6000, 'outputBytesCap': 4096,
-    })
-    executable = lookup.get('stdout', '').strip()
-    if lookup.get('exitCode') != 0 or not PureWindowsPath(executable).is_absolute() or '\n' in executable:
+    executable = await find_host_executable(client, argv[0], cwd)
+    if not executable:
         return tool_result(False, 'That Windows executable was not found. Verify the installed CLI path. '
                            'For PowerShell cmdlets, use powershell.exe with -Command.')
     return await approve_and_execute(client, [executable, *argv[1:]], reason, cwd=cwd)
 
 
-async def approve_and_execute(client, argv, reason, *, cwd=None):
+async def find_host_executable(client, name, cwd):
+    lookup = await client.request('command/exec', {
+        'command': [powershell_path(), '-NoProfile', '-NonInteractive', '-Command',
+                    ('Get-Command -Name ([WildcardPattern]::Escape($env:LOCAL_AI_LOOKUP)) -CommandType Application '
+                     '-ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source')],
+        'cwd': cwd, 'env': {'LOCAL_AI_LOOKUP': name},
+        'sandboxPolicy': {'type': 'workspaceWrite'}, 'timeoutMs': 6000, 'outputBytesCap': 4096,
+    })
+    executable = lookup.get('stdout', '').strip()
+    if lookup.get('exitCode') != 0 or not PureWindowsPath(executable).is_absolute() or '\n' in executable:
+        return None
+    return executable
+
+
+async def start_project_compose(client, event):
+    if client.host_declined or client.run_state.get('compose_attempted'):
+        return tool_result(False, 'Compose startup already stopped or ran this turn. Diagnose with read-only checks.')
+    client.run_state['compose_attempted'] = True
+    args = event['params'].get('arguments')
+    if not isinstance(args, dict) or args.keys() != {'project_root', 'compose_file', 'services'}:
+        return tool_result(False, 'Expected a project root, Compose file, and documented service names.')
+    services = args['services']
+    if (not isinstance(services, list) or not 1 <= len(services) <= 16
+            or not all(isinstance(name, str) and re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_.-]*', name) for name in services)
+            or len(set(services)) != len(services)):
+        return tool_result(False, 'Expected unique, explicit Compose service names.')
+    try:
+        root = Path(args['project_root'])
+        if not root.is_absolute():
+            raise ValueError
+        root = root.resolve(strict=True)
+        if root != Path(client.cwd).resolve(strict=True) or not (root / '.git').exists():
+            return tool_result(False, 'The selected workspace is not the requested repository root. Select the verified project workspace.')
+        config = (root / Path(args['compose_file'])).resolve(strict=True)
+        if not config.is_relative_to(root) or not config.is_file() or config.suffix.lower() not in {'.yml', '.yaml'}:
+            raise ValueError
+        env_file = root / '.env'
+        files = (config, env_file)
+        fingerprints = tuple(sha256(path.read_bytes()).digest() if path.exists() else None for path in files)
+    except (OSError, ValueError, TypeError, RuntimeError):
+        return tool_result(False, 'Expected an existing YAML configuration inside the selected repository.')
+
+    cwd = str(root)
+    docker = await find_host_executable(client, 'docker', cwd)
+    if not docker:
+        return tool_result(False, 'Docker CLI is unavailable in the selected workspace.')
+    compose = [docker, 'compose', '--project-directory', cwd, '-f', str(config)]
+    check = await client.request('command/exec', {
+        'command': [*compose, 'config', '--services'], 'cwd': cwd,
+        'sandboxPolicy': {'type': 'workspaceWrite'}, 'timeoutMs': 15000, 'outputBytesCap': 4096,
+    })
+    if check.get('exitCode') != 0:
+        error = (check.get('stderr') or check.get('stdout') or 'No details from Docker Compose.').strip()
+        return tool_result(False, f'Compose validation failed in {config}. Startup skipped. {error[:1200]}')
+    missing = set(services) - set(check.get('stdout', '').split())
+    if missing:
+        return tool_result(False, f'Compose configuration does not define: {", ".join(sorted(missing))}.')
+
+    def config_is_unchanged():
+        return (config.resolve(strict=True) == config
+                and tuple(sha256(path.read_bytes()).digest() if path.exists() else None
+                          for path in files) == fingerprints)
+
+    return await approve_and_execute(
+        client, [*compose, 'up', '-d', '--wait', '--wait-timeout', '65', *services],
+        'Start the validated Compose services and wait for readiness.', cwd=cwd,
+        validate_before_run=config_is_unchanged, timeout_ms=180000,
+    )
+
+
+async def approve_and_execute(client, argv, reason, *, cwd=None, validate_before_run=None, timeout_ms=90000):
     cwd = cwd or client.cwd
     # JSON makes argument boundaries and control characters visible in the approval card.
     command = json.dumps(argv, ensure_ascii=True)
@@ -204,6 +306,13 @@ async def approve_and_execute(client, argv, reason, *, cwd=None):
     if approval.get('action') != 'approve':
         status = 'timed out' if approval.get('timed_out') else 'was declined'
         return tool_result(False, f'Host approval {status}. The command did not run.')
+    if validate_before_run is not None:
+        try:
+            unchanged = validate_before_run()
+        except (OSError, RuntimeError):
+            unchanged = False
+        if not unchanged:
+            return tool_result(False, 'The validated configuration changed before execution. Startup skipped.')
 
     status = '完整權限，正在執行主機命令。' if approval.get('full_access') else '已允許，正在執行這條主機命令。'
     await client.output.text(f'\n\n**{status}**\n\n')
@@ -212,7 +321,7 @@ async def approve_and_execute(client, argv, reason, *, cwd=None):
         result = await client.request('command/exec', {
             'command': argv, 'cwd': cwd, 'processId': process_id,
             # This single approved process uses the Windows account running Codex.
-            'sandboxPolicy': {'type': 'dangerFullAccess'}, 'timeoutMs': 90000, 'outputBytesCap': 16384,
+            'sandboxPolicy': {'type': 'dangerFullAccess'}, 'timeoutMs': timeout_ms, 'outputBytesCap': 16384,
         })
     except (asyncio.CancelledError, TimeoutError):
         with contextlib.suppress(Exception):
@@ -244,7 +353,10 @@ def install(codex, agent_output):
     active_run = ContextVar('current_codex_run')
     upstream_run = codex.run
     upstream_approval = agent_output.requires_tool_approval
-    handlers = {TOOL['name']: run_host_command, LAUNCH_TOOL['name']: launch_application}
+    handlers = {
+        TOOL['name']: run_host_command, LAUNCH_TOOL['name']: launch_application,
+        COMPOSE_TOOL['name']: start_project_compose,
+    }
 
     async def requires_approval(form_data, metadata, call, tool, params):
         if (call.get('provider_data') or {}).get('method') in HOST_APPROVALS:
@@ -259,6 +371,12 @@ def install(codex, agent_output):
         async def get(self):
             while True:
                 event = await super().get()
+                if isinstance(event, dict) and event.get('method') == 'thread/tokenUsage/updated':
+                    params = event.get('params') or {}
+                    if params.get('threadId') == self.client.thread_id and params.get('turnId') == self.client.turn_id:
+                        self.client.run_state['model_context_window'] = (params.get('tokenUsage') or {}).get(
+                            'modelContextWindow',
+                        )
                 if isinstance(event, dict) and event.get('method') == 'turn/completed':
                     turn = (event.get('params') or {}).get('turn') or {}
                     if turn.get('id') == self.client.turn_id:
@@ -281,6 +399,14 @@ def install(codex, agent_output):
                 else:
                     result = await handlers[params['tool']](self.client, event)
                 await self.client.send({'id': event['id'], 'result': result})
+                if (params.get('tool') == COMPOSE_TOOL['name'] and params.get('turnId') == self.client.turn_id
+                        and params.get('threadId') == self.client.thread_id and not result.get('success')):
+                    self.client.host_declined = True
+                    detail = compose_failure_detail(result)
+                    await self.client.output.text(f'\n\n**已停止啟動服務。** Docker 或啟動前檢查回報：\n\n{detail}\n\n')
+                    await self.client.request('turn/interrupt', {
+                        'threadId': self.client.thread_id, 'turnId': self.client.turn_id,
+                    })
 
     class ApprovalClient(codex.CodexAppServer):
         def __init__(self, transport):
@@ -323,7 +449,7 @@ def install(codex, agent_output):
                         'through a host tool or exec_command with sandbox_permissions=require_escalated and a justification.'
                     )
                 if method == 'thread/start':
-                    params['dynamicTools'] = [LAUNCH_TOOL, TOOL]
+                    params['dynamicTools'] = [LAUNCH_TOOL, TOOL, COMPOSE_TOOL]
                 result = await super().request(method, params)
                 self.thread_id = result['thread']['id']
                 return result
@@ -340,7 +466,7 @@ def install(codex, agent_output):
         try:
             await upstream_run(transport, output, prompt, images, options)
             output.steer = None
-            if (run_state['turn_status'] != 'completed' or approval_stopped(output.items)
+            if (run_state['turn_status'] != 'completed' or run_state.get('compose_attempted') or approval_stopped(output.items)
                     or original_message != output.metadata.get('message_id')):
                 return
             output.check_connection()
@@ -367,6 +493,9 @@ def install(codex, agent_output):
                 if decision in {None, 'continue', 'blocked'}:
                     await output.text('\n\n**這項任務仍未驗證完成。** 請以工具紀錄中的執行結果為準。\n\n')
         finally:
+            context_window = run_state.get('model_context_window')
+            if type(context_window) is int and context_window > 0 and output.usage:
+                output.usage['model_context_window'] = context_window
             active_run.reset(token)
 
     agent_output.requires_tool_approval = requires_approval

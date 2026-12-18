@@ -149,6 +149,12 @@ try {
         if (!(Test-Path -LiteralPath $webPython)) { throw 'Run Setup-LocalAI.ps1 to install Windows Open WebUI' }
 
         $env:LOCAL_AI_DEFAULT_MACHINE = $defaultMachine
+        $env:LOCAL_AI_WEB_CHAT_ONLY = if ($ChatModel) { '1' } else { '0' }
+        $env:LOCAL_AI_WEB_AGENT_MODEL = if ($Desktop -and $CodexModel) { $CodexModel } else { '' }
+        if ($ChatModel) {
+            # Ollama rejects tools for these models, including WebUI's built-ins.
+            $env:DEFAULT_MODEL_METADATA = '{"capabilities":{"builtin_tools":false,"terminal":false}}'
+        }
         $env:MACHINE_CONNECTIONS = ConvertTo-Json -Compress -Depth 6 -InputObject $machines
         $env:DEFAULT_MODELS = if ($env:LOCAL_AI_DEFAULT_MODEL) { $env:LOCAL_AI_DEFAULT_MODEL } else { 'qwen2.5-coder:7b' }
         $env:OLLAMA_BASE_URL = $ollama
@@ -156,8 +162,8 @@ try {
         $env:WEBUI_NAME = 'Local AI'
         $env:ENABLE_OLLAMA_API = 'true'
         $env:ENABLE_OPENAI_API = 'false'
-        $env:ENABLE_TOOL_PERMISSIONS = 'true'
-        $env:ENABLE_TOOL_PERMISSIONS_AUTO = 'true'
+        $env:ENABLE_TOOL_PERMISSIONS = if ($ChatModel) { 'false' } else { 'true' }
+        $env:ENABLE_TOOL_PERMISSIONS_AUTO = $env:ENABLE_TOOL_PERMISSIONS
         $env:ENABLE_WEB_SEARCH = 'false'
         $env:ENABLE_PERSISTENT_CONFIG = 'false'
         $env:OFFLINE_MODE = 'true'

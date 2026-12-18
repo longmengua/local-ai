@@ -2,41 +2,22 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Text.Json;
-using LocalAI.UI;
-using LocalAI.Infrastructure.Storage;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
 namespace LocalAI;
 
-internal sealed class DesktopWindow : Form
+internal sealed partial class DesktopWindow : Form
 {
     private const int WebPort = 3100;
     private const int ModelPort = 11534;
     private const int AgentPort = 11541;
     private static readonly Uri Home = new($"http://127.0.0.1:{WebPort}/");
-    private static readonly string[] Catalog = ["qwen3.5:9b", "qwen3:4b", "qwen2.5-coder:7b"];
     private readonly string backend = Path.Combine(AppContext.BaseDirectory, "backend");
     private readonly string runtime;
     private readonly string logPath;
     private readonly CancellationTokenSource lifetime = new();
     private readonly OllamaClient ollama = new(ModelPort);
-    private readonly ComboBox models = new() { Width = 385, AccessibleName = "Ollama 模型" };
-    private readonly Label status = new() { AutoSize = true, MaximumSize = new Size(660, 0) };
-    private readonly Label folders = new() { AutoSize = true, MaximumSize = new Size(660, 0) };
-    private readonly ProgressBar progress = new() { Width = 410, Visible = false };
-    private readonly Button setup = ButtonFor("安裝執行元件");
-    private readonly Button download = ButtonFor("下載模型");
-    private readonly Button launch = ButtonFor("舊版聊天室");
-    private readonly Button native = ButtonFor("開啟 Local AI", true);
-    private readonly Button returnToChat = ButtonFor("返回聊天室", true);
-    private readonly Button closeLegacyChat = ButtonFor("結束舊版聊天室");
-    private readonly Button cancel = ButtonFor("取消");
-    private readonly Button workspaceButton = ButtonFor("選擇工作區");
-    private readonly Button storeButton = ButtonFor("選擇模型資料夾");
-    private readonly Button settings = ButtonFor("模型設定");
-    private readonly CheckBox chatOnly = new() { Text = "只聊天", AutoSize = true };
-    private readonly FlowLayoutPanel setupPage = new() { Dock = DockStyle.Fill, AutoScroll = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(35, 28, 35, 20) };
     private readonly Panel chatPage = new() { Dock = DockStyle.Fill, Visible = false };
     private readonly WebView2 web = new() { Dock = DockStyle.Fill };
     private readonly object logLock = new();
@@ -44,6 +25,9 @@ internal sealed class DesktopWindow : Form
     private OwnedProcess? assistant;
     private CancellationTokenSource? operation;
     private Preferences preferences;
+    private ModelChoice[] installedModels = [];
+    private ModelChoice[] catalog = [];
+    private ModelChoice[] displayedModels = [];
     private bool migrationPending;
     private bool closing;
 
@@ -60,38 +44,32 @@ internal sealed class DesktopWindow : Form
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         AutoScaleMode = AutoScaleMode.Dpi;
         Font = new Font("Microsoft JhengHei UI", 10F);
-        ForeColor = Color.FromArgb(23, 43, 54);
-        BackColor = Color.FromArgb(246, 250, 250);
-        Size = new Size(1000, 720);
+        ForeColor = Ink;
+        BackColor = Canvas;
+        Size = new Size(1220, 780);
         MinimumSize = new Size(730, 570);
         StartPosition = FormStartPosition.CenterScreen;
 
-        var title = new Label { Text = "Local AI", AutoSize = true, Font = new Font(Font.FontFamily, 24F, FontStyle.Bold) };
-        var heading = new Label { Text = "選擇 Ollama 模型", AutoSize = true, Margin = new Padding(3, 24, 3, 4) };
-        var library = ButtonFor("Ollama 模型庫 ↗");
-        var logs = ButtonFor("查看記錄檔");
-        library.Click += (_, _) => OpenInChrome("https://ollama.com/library");
-        logs.Click += (_, _) =>
-        {
-            if (File.Exists(logPath)) Process.Start(new ProcessStartInfo("notepad.exe") { ArgumentList = { logPath } });
-        };
-        setupPage.Controls.AddRange([title, Row(returnToChat, closeLegacyChat), setup, heading, Row(models, library), Row(native, launch, download, chatOnly),
-            Row(workspaceButton, storeButton), folders, Row(cancel, logs), progress, status]);
-        var toolbar = Row(settings);
-        toolbar.Dock = DockStyle.Top;
+        BuildSettingsPage();
         chatPage.Controls.Add(web);
-        chatPage.Controls.Add(toolbar);
+        chatPage.Controls.Add(BuildChatHeader());
         Controls.Add(chatPage);
         Controls.Add(setupPage);
-        models.Items.AddRange(Catalog);
         models.Text = preferences.Model ?? string.Empty;
+        UpdateModelChoices();
         UpdateFolders();
         SetControls(false);
 
         setup.Click += async (_, _) => await Perform(InstallAsync);
         download.Click += async (_, _) => await Perform(DownloadAsync);
-        launch.Click += async (_, _) => await Perform(StartChatAsync);
-        native.Click += async (_, _) => await Perform(OpenNativeAsync);
+        launch.Click += async (_, _) => await Perform(token => StartChatAsync(token, allowDownload: true));
+        models.TextChanged += (_, _) => UpdateLaunchLabel();
+        minimumSize.ValueChanged += (_, _) =>
+        {
+            if (models.SelectedIndex >= 0 && !MatchingModels().Any(item => item.Name.Equals(models.Text, StringComparison.OrdinalIgnoreCase)))
+                models.Text = string.Empty;
+            UpdateModelChoices();
+        };
         cancel.Click += (_, _) => operation?.Cancel();
         workspaceButton.Click += (_, _) => ChooseFolder(false);
         storeButton.Click += async (_, _) =>
@@ -104,13 +82,15 @@ internal sealed class DesktopWindow : Form
                 });
         };
         settings.Click += (_, _) => OpenSettings();
-        returnToChat.Click += (_, _) => ShowLegacyChat();
-        closeLegacyChat.Click += async (_, _) => await Perform(CloseLegacyChatAsync);
+        environmentFromChat.Click += (_, _) => OpenSettings(SettingsSection.Environment);
+        returnToChat.Click += (_, _) => ShowWebChat();
+        returnFromEnvironment.Click += (_, _) => ShowWebChat();
+        closeWebChat.Click += async (_, _) => await Perform(CloseWebChatAsync);
         Shown += async (_, _) =>
         {
             if (migrationPending) status.Text = "找到舊版資料。請關閉舊版，再按「移轉資料並準備」。";
-            else if (CoreInstalled) await Perform(ct => OpenNativeAsync(ct, exitOnClose: true));
-            else status.Text = "選擇「開啟 Local AI」，即可安裝 Ollama 並選擇要下載的模型。";
+            else if (Installed) await Perform(token => StartChatAsync(token));
+            else status.Text = "選擇「安裝 Open WebUI」準備桌面聊天室與開發代理。";
         };
         FormClosing += (_, _) => StopOnClose();
     }
@@ -123,40 +103,26 @@ internal sealed class DesktopWindow : Form
         File.Exists(Path.Combine(runtime, "open-terminal-venv", "Scripts", "open-terminal.exe")) &&
         File.Exists(Path.Combine(runtime, "open-webui-venv", "Scripts", "python.exe"));
 
-    private static Button ButtonFor(string text, bool primary = false) => new()
-    {
-        Text = text,
-        AutoSize = true,
-        MinimumSize = new Size(92, 35),
-        Padding = new Padding(10, 1, 10, 1),
-        FlatStyle = FlatStyle.Flat,
-        BackColor = primary ? Color.FromArgb(5, 103, 92) : Color.White,
-        ForeColor = primary ? Color.White : Color.FromArgb(23, 43, 54)
-    };
-
-    private static FlowLayoutPanel Row(params Control[] controls)
-    {
-        var row = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 0, 0, 4) };
-        row.Controls.AddRange(controls);
-        return row;
-    }
-
     private void SetControls(bool busy)
     {
-        var legacyActive = assistant is not null;
-        returnToChat.Visible = closeLegacyChat.Visible = legacyActive;
-        returnToChat.Enabled = closeLegacyChat.Enabled = !busy;
-        setup.Enabled = !busy && !legacyActive;
+        var webActive = assistant is not null;
+        returnToChat.Visible = closeWebChat.Visible = webActive;
+        returnFromEnvironment.Visible = webActive;
+        returnToChat.Enabled = closeWebChat.Enabled = !busy;
+        setup.Visible = migrationPending || !Installed;
+        setup.Enabled = setup.Visible && !busy && !webActive;
         models.Enabled = workspaceButton.Enabled = storeButton.Enabled = settings.Enabled = !busy && !migrationPending;
-        native.Enabled = storeButton.Enabled && !legacyActive;
-        storeButton.Enabled &= !legacyActive;
-        workspaceButton.Enabled &= !legacyActive;
-        launch.Enabled = chatOnly.Enabled = models.Enabled && Installed && !legacyActive;
-        download.Enabled = models.Enabled && CoreInstalled;
-        cancel.Enabled = busy;
+        searchModels.Enabled = modelQuery.Enabled = models.Enabled;
+        searchModels.BackColor = searchModels.Enabled ? Accent : DisabledSurface;
+        searchModels.FlatAppearance.BorderColor = searchModels.Enabled ? Accent : Border;
+        minimumSize.Enabled = models.Enabled;
+        storeButton.Enabled &= !webActive;
+        workspaceButton.Enabled &= !webActive;
+        cancel.Visible = cancel.Enabled = busy;
         progress.Visible = busy;
         progress.Style = ProgressBarStyle.Marquee;
-        setup.Text = migrationPending ? "移轉資料並準備" : Installed ? "修復舊版執行元件" : "安裝舊版執行元件";
+        setup.Text = migrationPending ? "移轉資料並準備" : "安裝 Open WebUI";
+        UpdateLaunchLabel();
     }
 
     private async Task Perform(Func<CancellationToken, Task> work)
@@ -200,83 +166,88 @@ internal sealed class DesktopWindow : Form
             preferences = ReadPreferences();
             models.Text = preferences.Model ?? string.Empty;
             UpdateFolders();
-            await OpenNativeAsync(cancellation, exitOnClose: true);
-            return;
         }
         status.Text = "正在從官方來源下載 Ollama、Codex 和 Python 元件。";
         using var process = StartProcess("Setup", showStages: true);
         if (await process.WaitAsync(cancellation) != 0)
             throw new InvalidOperationException("執行元件安裝失敗。請查看記錄檔後重試。");
-        await RefreshAsync(cancellation);
-    }
-
-    private Task OpenNativeAsync(CancellationToken cancellation) => OpenNativeAsync(cancellation, exitOnClose: true);
-
-    private async Task OpenNativeAsync(CancellationToken cancellation, bool exitOnClose)
-    {
-        if (!CoreInstalled)
-        {
-            if (MessageBox.Show(this, "安裝原生聊天所需的 Ollama？", "Local AI", MessageBoxButtons.OKCancel) != DialogResult.OK)
-                return;
-            await InstallModuleAsync("Core", cancellation);
-        }
-        var installed = await RefreshAsync(cancellation);
-        var defaultModel = installed.FirstOrDefault(name => name.Equals(models.Text, StringComparison.OrdinalIgnoreCase)) ??
-            installed.FirstOrDefault();
-        var importWarning = false;
-        if (defaultModel is not null && !File.Exists(Path.Combine(runtime, "native-history-import-v1")))
-        {
-            try
-            {
-                await Task.Run(() => LegacyConversationImporter.ImportAsync(runtime, defaultModel, installed, cancellation), cancellation);
-                File.WriteAllText(Path.Combine(runtime, "native-history-import-v1"), "1");
-            }
-            catch (Exception error) when (error is IOException or InvalidDataException or JsonException or UnauthorizedAccessException)
-            {
-                Log(error.ToString());
-                importWarning = true;
-            }
-        }
-        using var window = new NativeChatWindow(ollama, runtime, ModelPort, installed,
-            defaultModel, WorkspaceFolder,
-            token => InstallModuleAsync("Codex", token));
-        if (importWarning) MessageBox.Show(this, "部分舊對話無法匯入。來源資料已保留，可從舊版入口查看。", "Local AI");
-        Hide();
-        window.ShowDialog(this);
-        if (window.CompatibilityRequested)
-        {
-            Show();
-            status.Text = Installed ? "可以開啟舊版聊天室。" : "可選擇安裝舊版聊天室所需元件。";
-        }
-        else if (exitOnClose) Close();
-        else Show();
-    }
-
-    private async Task InstallModuleAsync(string action, CancellationToken cancellation)
-    {
-        using var process = StartProcess(action, showStages: true);
-        if (await process.WaitAsync(cancellation) != 0)
-            throw new InvalidOperationException("執行元件安裝失敗。請查看記錄檔後重試。");
+        await StartChatAsync(cancellation);
     }
 
     private async Task<string[]> RefreshAsync(CancellationToken cancellation)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         deadline.CancelAfter(TimeSpan.FromSeconds(60));
-        var names = await EnsureOllamaAsync(deadline.Token);
-        var selected = string.IsNullOrEmpty(models.Text) ? preferences.Model : models.Text;
-        models.Items.Clear();
-        models.Items.AddRange(names.Concat(Catalog).Distinct(StringComparer.OrdinalIgnoreCase).ToArray());
-        models.Text = string.IsNullOrEmpty(selected) ? names.FirstOrDefault() ?? string.Empty : selected;
-        status.Text = names.Length == 0 ? "目前沒有本機模型。選擇或輸入模型名稱，再按「下載模型」。" :
-            $"已找到 {names.Length} 個本機模型。選好後可以直接開啟聊天。";
-        return names;
+        installedModels = await EnsureOllamaAsync(deadline.Token);
+        UpdateModelChoices();
+        status.Text = installedModels.Length == 0 ? "本機模型庫目前是空的。" : "";
+        return installedModels.Select(model => model.Name).ToArray();
     }
 
-    private async Task<string[]> EnsureOllamaAsync(CancellationToken cancellation)
+    private async Task SearchModelsAsync(CancellationToken cancellation)
+    {
+        var query = modelQuery.Text.Trim();
+        searchState.Text = "正在查詢 Ollama 模型庫…";
+        try
+        {
+            catalog = await ModelSuggestions.SearchAsync(query, cancellation);
+            searchState.Text = catalog.Length == 0 ? "沒有符合的線上模型。仍可輸入完整模型名稱。"
+                : $"線上搜尋找到 {catalog.Length} 個模型。";
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            searchState.Text = "搜尋已取消。";
+            throw;
+        }
+        catch (Exception error) when (error is HttpRequestException or OperationCanceledException)
+        {
+            Log($"Ollama model catalog unavailable: {error.Message}");
+            catalog = ModelSuggestions.Filter(ModelSuggestions.Offline, query).ToArray();
+            searchState.Text = "連不上 Ollama 模型庫，已顯示符合的離線建議。";
+        }
+        UpdateModelChoices();
+    }
+
+    private ModelChoice[] MatchingModels() => ModelSuggestions.SortChoices(installedModels, catalog, minimumSize.Value);
+
+    private void UpdateModelChoices()
+    {
+        var selected = models.Text;
+        var caret = models.SelectionStart;
+        displayedModels = MatchingModels();
+        UpdateCatalogSummary();
+        models.BeginUpdate();
+        try
+        {
+            models.Items.Clear();
+            models.Items.AddRange(displayedModels.Select(model => model.Name).ToArray());
+            models.Text = string.IsNullOrWhiteSpace(selected) && minimumSize.Value == 0
+                ? installedModels.FirstOrDefault()?.Name ?? string.Empty : selected;
+            models.SelectionStart = Math.Min(caret, models.Text.Length);
+        }
+        finally { models.EndUpdate(); }
+        UpdateLaunchLabel();
+    }
+
+    private void UpdateLaunchLabel()
+    {
+        var entered = models.Text.Trim();
+        var model = entered.Contains(':') ? entered : entered + ":latest";
+        launch.Text = entered.Length > 0 && !IsInstalledModel(model) ? "下載並開啟對話" : "開啟對話";
+        launch.Enabled = models.Enabled && Installed && assistant is null && entered.Length > 0;
+        launch.BackColor = launch.Enabled ? Accent : DisabledSurface;
+        launch.FlatAppearance.BorderColor = launch.Enabled ? Accent : Border;
+        download.Enabled = models.Enabled && CoreInstalled && entered.Length > 0 && !IsInstalledModel(model);
+        UpdateSelectedModelHint(entered, model);
+    }
+
+    private bool IsInstalledModel(string model) =>
+        installedModels.Any(item => item.Name.Equals(model, StringComparison.OrdinalIgnoreCase));
+
+    private async Task<ModelChoice[]> EnsureOllamaAsync(CancellationToken cancellation)
     {
         if (modelServer is not null && !modelServer.HasExited)
-            return await ollama.InstalledAsync(cancellation);
+            return await ollama.ReadInstalledModelsAsync(cancellation);
 
         modelServer?.Dispose();
         RequireAvailablePort(ModelPort);
@@ -300,7 +271,7 @@ internal sealed class DesktopWindow : Form
         {
             while (!modelServer.HasExited)
             {
-                try { return await ollama.InstalledAsync(cancellation); }
+                try { return await ollama.ReadInstalledModelsAsync(cancellation); }
                 catch (HttpRequestException) { await Task.Delay(550, cancellation); }
             }
             throw new InvalidOperationException("Ollama 未能啟動，請查看記錄檔。");
@@ -321,6 +292,14 @@ internal sealed class DesktopWindow : Form
             status.Text = $"{model} 已下載，可以直接開啟聊天。";
             return;
         }
+        if (MessageBox.Show(this, $"下載本機模型 {model}？", "下載模型", MessageBoxButtons.OKCancel) != DialogResult.OK)
+            return;
+        await PullModelAsync(model, cancellation);
+        status.Text = $"{model} 下載完成，可以開啟聊天。";
+    }
+
+    private async Task PullModelAsync(string model, CancellationToken cancellation)
+    {
         status.Text = $"正在下載 {model}…";
         await ollama.PullAsync(model, (stage, percent) =>
         {
@@ -332,19 +311,37 @@ internal sealed class DesktopWindow : Form
         if (!(await RefreshAsync(cancellation)).Contains(model, StringComparer.OrdinalIgnoreCase))
             throw new InvalidOperationException("下載完成，但 Ollama 尚未列出該模型。");
         models.Text = model;
-        status.Text = $"{model} 下載完成，可以開啟聊天。";
     }
 
-    private async Task StartChatAsync(CancellationToken cancellation)
+    private async Task StartChatAsync(CancellationToken cancellation, bool allowDownload = false)
     {
-        var requested = OllamaClient.Normalize(models.Text);
+        if (assistant is not null)
+        {
+            if (!environmentPage.Visible) ShowWebChat();
+            return;
+        }
         var installed = await RefreshAsync(cancellation);
-        var model = installed.FirstOrDefault(name => name.Equals(requested, StringComparison.OrdinalIgnoreCase))
-            ?? throw new InvalidOperationException("此模型還沒下載。請先按「下載模型」。");
+        if (string.IsNullOrWhiteSpace(models.Text))
+        {
+            status.Text = "請先選擇或輸入模型名稱。";
+            return;
+        }
+        var requested = OllamaClient.Normalize(models.Text);
+        var model = installed.FirstOrDefault(name => name.Equals(requested, StringComparison.OrdinalIgnoreCase));
+        if (model is null)
+        {
+            if (!allowDownload)
+            {
+                status.Text = "此模型尚未下載。按「下載並開啟對話」開始。";
+                return;
+            }
+            await PullModelAsync(requested, cancellation);
+            model = requested;
+        }
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         deadline.CancelAfter(TimeSpan.FromMinutes(3));
         var info = await ollama.InspectAsync(model, deadline.Token);
-        var useAgent = info.Tools && !chatOnly.Checked;
+        var useAgent = info.Tools;
         RequireAvailablePort(WebPort);
         if (useAgent) RequireAvailablePort(AgentPort);
         Directory.CreateDirectory(WorkspaceFolder);
@@ -355,7 +352,7 @@ internal sealed class DesktopWindow : Form
         {
             ["LOCAL_AI_SELECTED_MODEL"] = model,
             ["LOCAL_AI_SELECTED_CONTEXT"] = info.Context.ToString(),
-            ["LOCAL_AI_CHAT_ONLY"] = useAgent ? "0" : "1",
+            ["LOCAL_AI_MODEL_SUPPORTS_TOOLS"] = useAgent ? "1" : "0",
             ["LOCAL_AI_WORKSPACE"] = WorkspaceFolder
         });
         try
@@ -365,9 +362,10 @@ internal sealed class DesktopWindow : Form
             preferences = preferences with { Model = model };
             SavePreferences();
             web.Source = Home;
-            setupPage.Hide();
-            chatPage.Show();
             Text = $"Local AI · {model}{(useAgent ? "" : "（聊天模式）")}";
+            status.Text = "";
+            if (!environmentPage.Visible) ShowWebChat();
+            else await RefreshEnvironmentAsync();
         }
         catch
         {
@@ -392,6 +390,15 @@ internal sealed class DesktopWindow : Form
         await web.EnsureCoreWebView2Async(environment);
         cancellation.ThrowIfCancellationRequested();
         var browser = web.CoreWebView2 ?? throw new InvalidOperationException("WebView2 未能初始化。");
+        // The bundled WebUI chunks keep their upstream names even when Local AI patches them.
+        var cacheVersionPath = Path.Combine(runtime, "webview-frontend-version");
+        var version = Application.ProductVersion;
+        if (!File.Exists(cacheVersionPath) || File.ReadAllText(cacheVersionPath) != version)
+        {
+            await browser.Profile.ClearBrowsingDataAsync(CoreWebView2BrowsingDataKinds.DiskCache);
+            cancellation.ThrowIfCancellationRequested();
+            File.WriteAllText(cacheVersionPath, version);
+        }
         browser.NavigationStarting += (_, args) =>
         {
             if (args.Uri == "about:blank" || IsLocal(args.Uri)) return;
@@ -425,15 +432,19 @@ internal sealed class DesktopWindow : Form
         Process.Start(new ProcessStartInfo(chrome) { ArgumentList = { uri.AbsoluteUri } });
     }
 
-    private void OpenSettings()
+    private void OpenSettings(SettingsSection section = SettingsSection.Models)
     {
         chatPage.Hide();
         setupPage.Show();
-        status.Text = "返回聊天室可繼續目前的對話。要套用新的舊版啟動設定時，可先結束聊天室。";
-        returnToChat.Focus();
+        ShowSettingsSection(section);
+        if (section == SettingsSection.Models)
+        {
+            status.Text = "返回對話可繼續目前工作。切換模型前請先結束對話。";
+            returnToChat.Focus();
+        }
     }
 
-    private void ShowLegacyChat()
+    private void ShowWebChat()
     {
         if (assistant is null) return;
         setupPage.Hide();
@@ -441,9 +452,8 @@ internal sealed class DesktopWindow : Form
         web.Focus();
     }
 
-    private async Task CloseLegacyChatAsync(CancellationToken cancellation)
+    private async Task CloseWebChatAsync(CancellationToken cancellation)
     {
-        web.Source = new Uri("about:blank");
         web.Source = new Uri("about:blank");
         chatPage.Hide();
         setupPage.Show();
@@ -478,7 +488,13 @@ internal sealed class DesktopWindow : Form
         return true;
     }
 
-    private void UpdateFolders() => folders.Text = $"工作區 · {WorkspaceFolder}\n模型資料夾 · {ModelFolder}";
+    private void UpdateFolders()
+    {
+        workspacePath.Text = WorkspaceFolder;
+        modelPath.Text = ModelFolder;
+        pathTips.SetToolTip(workspacePath, WorkspaceFolder);
+        pathTips.SetToolTip(modelPath, ModelFolder);
+    }
     private string PreferencesPath => Path.Combine(runtime, "desktop-preferences.json");
 
     private Preferences ReadPreferences()

@@ -87,7 +87,7 @@ switch ($Action) {
     'Assistant' {
         $env:LOCAL_AI_CODEX_EXE = Join-Path $runtime 'codex/bin/codex.exe'
         $options = @{ NoWindow = $true; Desktop = $true; Workspace = $env:LOCAL_AI_WORKSPACE }
-        if ($env:LOCAL_AI_CHAT_ONLY -eq '1') {
+        if ($env:LOCAL_AI_MODEL_SUPPORTS_TOOLS -eq '0') {
             $options.ChatModel = $env:LOCAL_AI_SELECTED_MODEL
         } else {
             $options.CodexModel = $env:LOCAL_AI_SELECTED_MODEL

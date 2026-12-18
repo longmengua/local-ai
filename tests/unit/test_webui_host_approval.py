@@ -81,6 +81,53 @@ async def test_full_access_runs_directly(tmp_path):
     assert client.request.await_args.args[1]['command'] == ['example.exe']
 
 
+@pytest.mark.parametrize('validation_exit', [0, 1])
+async def test_compose_preflight_gates_start_and_prevents_retries(tmp_path, validation_exit):
+    (tmp_path / '.git').mkdir()
+    config = tmp_path / 'compose.yml'
+    config.write_text('services: {}', encoding='utf-8')
+    output = SimpleNamespace(approve=AsyncMock(return_value={'action': 'approve'}), text=AsyncMock())
+    client = SimpleNamespace(
+        cwd=str(tmp_path), output=output, run_state={}, host_declined=False, full_access=False,
+        request=AsyncMock(side_effect=[
+            {'exitCode': 0, 'stdout': r'C:\Docker\docker.exe'},
+            {'exitCode': validation_exit, 'stdout': 'db\ncache\n', 'stderr': 'Undefined network'},
+            {'exitCode': 0, 'stdout': 'Ready'},
+        ]),
+    )
+    event = {'params': {'arguments': {
+        'project_root': str(tmp_path), 'compose_file': config.name, 'services': ['db', 'cache'],
+    }}}
+
+    result = await host.start_project_compose(client, event)
+    retry = await host.start_project_compose(client, event)
+
+    assert result['success'] == (validation_exit == 0)
+    assert not retry['success']
+    assert client.request.await_args_list[1].args[1]['command'][-2:] == ['config', '--services']
+    if validation_exit == 0:
+        approval = json.loads(output.approve.await_args.args[1]['command'])
+        assert approval[-7:] == ['up', '-d', '--wait', '--wait-timeout', '65', 'db', 'cache']
+        assert client.request.await_args.args[1]['cwd'] == str(tmp_path)
+    else:
+        assert 'Undefined network' in result['contentItems'][0]['text']
+        output.approve.assert_not_awaited()
+        assert client.request.await_count == 2
+
+
+async def test_compose_refuses_to_start_from_wrong_workspace(tmp_path):
+    project = tmp_path / 'correct'
+    project.mkdir()
+    client = SimpleNamespace(cwd=str(tmp_path), run_state={}, host_declined=False, request=AsyncMock())
+    event = {'params': {'arguments': {
+        'project_root': str(project), 'compose_file': 'compose.yml', 'services': ['db'],
+    }}}
+    result = await host.start_project_compose(client, event)
+    assert not result['success']
+    assert 'selected workspace' in result['contentItems'][0]['text']
+    client.request.assert_not_awaited()
+
+
 @pytest.mark.parametrize('script', [
     "Start-Process 'Sample App'; Get-Date",
     "Start-Process 'Sample App' -Verb RunAs",

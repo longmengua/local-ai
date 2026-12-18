@@ -27,13 +27,22 @@ internal sealed partial class OllamaClient(int port, HttpMessageHandler? handler
         return name.Contains(':') ? name : name + ":latest";
     }
 
-    public async Task<string[]> InstalledAsync(CancellationToken cancellation)
+    public async Task<string[]> InstalledAsync(CancellationToken cancellation) =>
+        (await ReadInstalledModelsAsync(cancellation)).Select(model => model.Name).ToArray();
+
+    public async Task<ModelChoice[]> ReadInstalledModelsAsync(CancellationToken cancellation)
     {
         using var response = await client.GetAsync("api/tags", cancellation);
         response.EnsureSuccessStatusCode();
         using var json = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(cancellation), cancellationToken: cancellation);
-        return json.RootElement.GetProperty("models").EnumerateArray()
-            .Select(item => item.GetProperty("name").GetString()!).ToArray();
+        return json.RootElement.GetProperty("models").EnumerateArray().Select(item =>
+        {
+            var name = item.GetProperty("name").GetString()!;
+            var size = item.TryGetProperty("details", out var details) && details.ValueKind == JsonValueKind.Object &&
+                details.TryGetProperty("parameter_size", out var parameterSize) && parameterSize.ValueKind == JsonValueKind.String
+                ? parameterSize.GetString() : null;
+            return new ModelChoice(name, ModelSuggestions.ReadBillions(name, size));
+        }).ToArray();
     }
 
     public async Task<(bool Tools, int Context)> InspectAsync(string model, CancellationToken cancellation)
