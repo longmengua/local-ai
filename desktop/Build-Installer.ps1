@@ -31,6 +31,7 @@ try {
         'Start-LocalAI.ps1', 'Start-CodexTerminal.ps1', 'Setup-LocalAI.ps1', 'Setup-OpenTerminal.ps1',
         'pyproject.toml', 'uv.lock', 'deployment/open-webui-agent-default.js',
         'scripts/windows/start_webui.py', 'scripts/windows/local_codex_profile.py', 'scripts/windows/deepseek_responses.py',
+        'scripts/windows/desktop_workflow.py',
         'scripts/windows/webui_host_approval.py', 'scripts/windows/webui_restart_recovery.py',
         'scripts/windows/task_completion.py'
     )

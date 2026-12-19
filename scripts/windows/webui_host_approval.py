@@ -11,6 +11,7 @@ from pathlib import Path, PureWindowsPath
 from uuid import uuid4
 
 if __package__:
+    from .desktop_workflow import WORKFLOW_FINISHED, WORKFLOW_INCOMPLETE, WORKFLOW_MODEL
     from .task_completion import (
         CONTINUE_PROMPT,
         approval_stopped,
@@ -18,6 +19,7 @@ if __package__:
         user_request,
     )
 else:
+    from desktop_workflow import WORKFLOW_FINISHED, WORKFLOW_INCOMPLETE, WORKFLOW_MODEL
     from task_completion import (
         CONTINUE_PROMPT,
         approval_stopped,
@@ -466,6 +468,11 @@ def install(codex, agent_output):
         try:
             await upstream_run(transport, output, prompt, images, options)
             output.steer = None
+            # The managed turn has already verified its native results (or hit its
+            # recovery limit). Do not launch another Codex turn for its report.
+            if (options.get('model') == WORKFLOW_MODEL and
+                    output.content.strip().startswith((WORKFLOW_FINISHED, WORKFLOW_INCOMPLETE))):
+                return
             if (run_state['turn_status'] != 'completed' or run_state.get('compose_attempted') or approval_stopped(output.items)
                     or original_message != output.metadata.get('message_id')):
                 return

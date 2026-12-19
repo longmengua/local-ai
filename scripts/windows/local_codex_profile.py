@@ -81,7 +81,7 @@ def prepare(model: str, context: int, state: Path, responses_port: int | None = 
         'requires_openai_auth = false\n'
         'request_max_retries = 0\n'
         'stream_max_retries = 0\n'
-        'stream_idle_timeout_ms = 60000\n', encoding="utf-8",
+        'stream_idle_timeout_ms = 145000\n', encoding="utf-8",
     )
 
 
