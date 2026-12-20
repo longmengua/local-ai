@@ -6,6 +6,8 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
+from local_ai.git_tools import GitEdit
+
 
 class Journal:
     def __init__(self, path: Path):
@@ -16,6 +18,8 @@ class Journal:
             CREATE TABLE IF NOT EXISTS calls (task TEXT, id TEXT, value TEXT, PRIMARY KEY (task, id));
             CREATE TABLE IF NOT EXISTS undo (seq INTEGER PRIMARY KEY, session TEXT, path TEXT,
                 old BLOB, expected TEXT, used INTEGER DEFAULT 0);
+            CREATE TABLE IF NOT EXISTS git_edits (session TEXT, path TEXT, baseline TEXT, current TEXT, git_index TEXT,
+                PRIMARY KEY(session,path));
             CREATE TABLE IF NOT EXISTS conversations (id TEXT PRIMARY KEY, history TEXT, updated TEXT);
         """)
         self.changed = asyncio.Event()
@@ -52,6 +56,17 @@ class Journal:
 
     def forget(self, revision: int) -> None:
         self.db.execute("UPDATE undo SET used=1 WHERE seq=?", (revision,))
+
+    def git_edits(self, session: str) -> dict[Path, GitEdit]:
+        return {Path(path): GitEdit(baseline, current, index) for path, baseline, current, index in self.db.execute(
+            "SELECT path,baseline,current,git_index FROM git_edits WHERE session=?", (session,))}
+
+    def save_git_edit(self, session: str, path: Path, edit: GitEdit | None) -> None:
+        if edit is None:
+            self.db.execute("DELETE FROM git_edits WHERE session=? AND path=?", (session, str(path)))
+        else:
+            self.db.execute("INSERT OR REPLACE INTO git_edits VALUES(?,?,?,?,?)",
+                            (session, str(path), edit.baseline, edit.current, edit.index))
 
     def history(self, session: str) -> list[dict[str, Any]]:
         row = self.db.execute("SELECT history FROM conversations WHERE id=?", (session,)).fetchone()

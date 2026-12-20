@@ -39,23 +39,58 @@ def link(output, label, target):
     return f'<a href="{escape(rel, quote=True)}">{escape(label)}</a>'
 
 
-def report(repo, output, desktop, msi):
+STATUSES = ("PASS", "FAIL", "BLOCKED", "NOT_RUN")
+REQUIRED_CASES = {
+    **{f"E{number:02}": 3 if number <= 4 else 1 for number in range(1, 9)},
+    **{f"R{number:02}": 1 for number in range(1, 31)},
+    **{f"DEV{number:02}": 1 for number in range(1, 5)}, "UX01": 1,
+}
+
+
+def assessed_case(case, minimum, evidence, blocked_reason=None):
+    rows = evidence.get(case, [])
+    real = [row for row in rows if row.get("kind") == "real" and row.get("status") in STATUSES
+            and isinstance(row.get("proof"), str) and row["proof"].strip()]
+    passed = {row["proof"] for row in real if row["status"] == "PASS"}
+    failed = next((row for row in real if row["status"] == "FAIL"), None)
+    blocker = next((row for row in real if row["status"] == "BLOCKED"), None)
+    if failed:
+        return "FAIL", failed["proof"]
+    if len(passed) >= minimum:
+        return "PASS", "；".join(sorted(passed))
+    if blocker:
+        return "BLOCKED", blocker["proof"]
+    if blocked_reason:
+        return "BLOCKED", blocked_reason
+    return "NOT_RUN", f"已取得 {len(passed)}／{minimum} 份必要實測證據。"
+
+
+def result_exit(counts, has_package):
+    if counts["FAIL"]:
+        return 1
+    if counts["BLOCKED"] or counts["NOT_RUN"] or not has_package:
+        return 2
+    return 0
+
+
+def report(repo, output, desktop, msi, baseline="HEAD"):
     output.mkdir(parents=True, exist_ok=True)
     trial = load(desktop / "open-webui-real.json", {})
     platform = load(output / "platform/platform.json", {})
     install = load(output / "installer-lifecycle.json", {})
     diagnostics = load(output / "native-model-diagnostics.json", {})
     thinking = load(output / "native-thinking-diagnostics.json", {})
-    authentication = load(output / "git-auth.json", {})
     public_docs = load(output / "official-doc-browser.json", {})
     cases = []
 
     def record(key, status, description, evidence=None):
         cases.append({"id": key, "status": status, "description": description, "evidence": evidence})
 
-    record("C0-ASSETS", "PASS" if trial.get("native", {}).get("upstreamAssets") else "NOT_RUN",
+    assets = trial.get("native", {}).get("upstreamAssets")
+    record("C0-ASSETS", "PASS" if assets else "FAIL" if assets is not None else "NOT_RUN",
            "隔離 WebView2 載入 Open WebUI 原生前端及登入後的歷史端點。", "open-webui-real.json")
-    record("C0-ADMISSION-GATE", "PASS" if trial.get("directModelStatus") == trial.get("legacyOllamaStatus") == 403 else "NOT_RUN",
+    statuses = (trial.get("directModelStatus"), trial.get("legacyOllamaStatus"))
+    record("C0-ADMISSION-GATE", "PASS" if statuses == (403, 403) else "FAIL" if None not in statuses else "NOT_RUN",
            "未准入模型與舊 Ollama 入口被拒絕。", "open-webui-real.json")
     storage = trial.get("storage", {})
     if storage:
@@ -69,31 +104,30 @@ def report(repo, output, desktop, msi):
     if public_docs.get("verified"):
         record("DEV04-PUBLIC-DOCS", "PASS", "本機 Chrome 工具從公開官方文件讀回 DOM 並記錄來源與時間。",
                "official-doc-browser.json")
-    record("C0-POSITIVE", "BLOCKED", "缺通過模型，純聊、檔案、命令、原生核准與取消無正式端到端證據。")
-    record("1-A-PROBE", "PASS" if diagnostics.get("models") else "NOT_RUN",
-           "比較原始 Ollama 串流、Provider 解析及工具結果回送。模擬工具事件回送另有標示。", "native-model-diagnostics.json")
-    record("1-A-FULL", "BLOCKED", "本機唯一模型未通過原生工具快速檢測，68 組評測依原規則未開始。")
+    head = git(repo, "rev-parse", "HEAD")[0]
+    manifest = load(output / "case-evidence.json", {})
+    evidence = manifest.get("cases", {}) if manifest.get("git_sha") == head else {}
+    admission = trial.get("admission", {})
+    inspected = admission.get("models") or []
+    terminal = {"INCOMPATIBLE", "BENCHMARK_FAILED", "RESOURCE_LIMIT", "TIMEOUT", "PROVIDER_ERROR"}
+    confirmed_missing = bool(inspected and trial.get("models") == [] and
+                             all(item.get("status") in terminal for item in inspected))
+    absence = "實際桌面模型選單為空，模式准入不允許執行此正式案例。" if confirmed_missing else None
+    for subcase, minimum in (("C0-POSITIVE", 1), ("1-A-FULL", 1), *REQUIRED_CASES.items()):
+        blocker = absence if subcase not in {"DEV02", "DEV04"} else None
+        status, detail = assessed_case(subcase, minimum, evidence, blocker)
+        record(subcase, status, detail, "case-evidence.json" if subcase in evidence else None)
+    observations = [item for item in diagnostics.get("models", []) if isinstance(item.get("result"), dict)]
+    record("1-A-PROBE", "PASS" if observations and not any("error_type" in row["result"] for row in observations)
+           else "FAIL" if observations else "NOT_RUN",
+           "原始 Ollama 串流與 Provider 解析，人工工具回送樣本另外標示。", "native-model-diagnostics.json")
     if thinking.get("models"):
-        trials = [row for model in thinking["models"] for row in model["result"]]
-        matched = sum(bool(row.get("parameters_match")) for row in trials)
-        record("1-A-THINKING", "PASS", f"實際切換 Thinking，共 {len(trials)} 次，符合原生工具參數的事件為 {matched} 次。",
+        samples = [row for model in thinking["models"] for row in model["result"]]
+        matched = sum(bool(row.get("parameters_match")) for row in samples)
+        tested = [row for row in samples if isinstance(row.get("native_events"), int)]
+        record("1-A-THINKING", "PASS" if len(tested) == len(samples) and tested else "FAIL",
+               f"Thinking 探測取得 {len(tested)} 份實測回包，符合工具參數的回包 {matched} 份。",
                "native-thinking-diagnostics.json")
-    for key, description in {
-        "DEV01": "Maven 及相容模型缺失，無法驗收 Spring Boot 完整工作流程。",
-        "DEV03": "缺相容模型，未取得同一 Open WebUI 對話的開發流程及零審批證據。",
-        "DEV04": "獨立 Chrome DOM 與本機下載通過。真實模型研究、外部內容測試和視窗焦點未完成。",
-        "UX01": "隔離桌面可啟動真正 Open WebUI。正式捷徑、相容模型工具與完整離線操作未驗收。",
-    }.items():
-        record(key, "BLOCKED", description)
-    git_log = output / "git-fixture.log"
-    git_passed = git_log.exists() and "passed" in git_log.read_text(encoding="utf-8-sig")
-    record("DEV02", "PASS" if git_passed and authentication.get("status") == "PASS" else "BLOCKED",
-           "隔離 bare repo 與兩個 clone 驗證 commit、push、pull、branch、分歧拒絕及遠端 SHA。"
-           "隔離 HTTPS 401 核對 Git 退出碼並確認未提交憑證。", "git-auth.json")
-    for number in range(1, 9):
-        record(f"E{number:02}", "BLOCKED", "保留原驗收斷言與重複次數。缺相容模型，正式流程未執行。")
-    for number in range(1, 31):
-        record(f"R{number:02}", "BLOCKED", "缺相容模型，未執行正式隨機桌面工作。")
     for key, value in platform.items():
         record(key, value["status"], value.get("reason") or "獨立 Chrome DOM、伺服器收值與下載雜湊。",
                "platform/platform.json")
@@ -106,10 +140,11 @@ def report(repo, output, desktop, msi):
     if msi.is_file():
         with msi.open("rb") as stream:
             checksum = file_digest(stream, "sha256").hexdigest()
+        record("MSI-BUILD", "PASS", "取得指定 MSI 並計算 SHA-256。", msi.name)
     else:
         record("MSI-BUILD", "NOT_RUN", "找不到 1.8.0 安裝候選檔。")
     paths = sorted(set(git(repo, "ls-files")) | set(git(repo, "ls-files", "--others", "--exclude-standard")))
-    changes = git(repo, "diff", "--name-status", "HEAD")
+    changes = git(repo, "diff", "--name-status", baseline, "--")
     deleted = [line.split("\t", 1)[1] for line in changes if line.startswith("D\t")]
     dump(output / "FILE_INVENTORY_AFTER.json", {"head": git(repo, "rev-parse", "HEAD")[0], "paths": paths,
                                                "changes": changes, "untracked": git(repo, "ls-files", "--others", "--exclude-standard")})
@@ -118,8 +153,9 @@ def report(repo, output, desktop, msi):
     checks = load(output / "DEPENDENCY_CHECK.json", {})
     packages = "、".join(f"{key} {value}" for key, value in checks.items())
     counts = {key: sum(item["status"] == key for item in cases) for key in ("PASS","FAIL","BLOCKED","NOT_RUN")}
-    verdict = "驗收有失敗，候選版未達正式交付" if counts["FAIL"] else "必要案例仍缺證據"
-    dump(output / "results.json", {"verdict": verdict, "counts": counts, "cases": cases,
+    code = result_exit(counts, checksum is not None)
+    verdict = {0: "必要驗收已通過", 1: "驗收有失敗，候選版未達正式交付", 2: "必要案例仍缺證據"}[code]
+    dump(output / "results.json", {"verdict": verdict, "exit_code": code, "git_sha": head, "counts": counts, "cases": cases,
                                   "artifact": str(msi), "sha256": checksum, "fully_approved_popup_count": None,
                                   "dependency_checks": checks})
     dump(output / "progress.json", {"checked_at": datetime.now(UTC).isoformat(), "verdict": verdict,
@@ -145,18 +181,19 @@ def report(repo, output, desktop, msi):
          "<p>現有安裝與使用者資料未套用候選版。完全授權彈窗次數仍無正式實測。</p>"
          f"<p>{escape(packages)}</p><table><tr><th>案例</th><th>狀態</th><th>證據範圍</th></tr>{rows}</table>")
     html(output / "CLEANUP_REPORT.html", "Local AI 清理與依賴報告",
-         f"<p>移除 {len(deleted)} 個原生聊天視窗元件。Windows UI Automation 指令、資料遷移工具、舊版診斷"
-         "與仍被測試或基線引用的程式保留。MSI 的固定清單已排除舊聊天頁及 Codex 橋接。</p>"
+         f"<p>與指定 Git 基線比對，移除 {len(deleted)} 個檔案。</p>"
          f"<ul>{''.join(f'<li>{escape(item)}</li>' for item in deleted)}</ul>"
          f"<p>{link(output, '原始清單',output / 'FILE_INVENTORY_BEFORE.json')}　"
          f"{link(output, '目前清單',output / 'FILE_INVENTORY_AFTER.json')}　"
          f"{link(output, '依賴檢查',output / 'DEPENDENCY_CHECK.json')}</p>")
-    return 1 if counts["FAIL"] else 2
+    return code
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     for argument in ("output", "desktop", "msi"):
         parser.add_argument(argument, type=Path)
+    parser.add_argument("--baseline", default="HEAD")
     args = parser.parse_args()
-    raise SystemExit(report(Path(__file__).resolve().parents[2], args.output.resolve(), args.desktop.resolve(), args.msi.resolve()))
+    raise SystemExit(report(Path(__file__).resolve().parents[2], args.output.resolve(), args.desktop.resolve(),
+                            args.msi.resolve(), args.baseline))

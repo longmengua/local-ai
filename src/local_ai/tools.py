@@ -27,7 +27,7 @@ from local_ai.permissions import local_path
 from local_ai.project_discovery import discover
 
 LIMIT = 512 * 1024
-ABSENT = "absent"
+ABSENT = git_tools.ABSENT
 QUOTED = re.compile(r"「([^」\r\n]+)」|\x60([^\x60\r\n]+)\x60|\"([^\"\r\n]+)\"")
 
 
@@ -253,7 +253,7 @@ class WorkspaceTools:
         self.task_root = self.root
         self.references: dict[str, str] = {}
         self.explicit_targets: tuple[str, ...] = ()
-        self.git_eligible: dict[Path, str] = {}
+        self.git_eligible = journal.git_edits(session)
         self.git_push = False
         methods = [
             Tool("git", "Inspect repo status, branch, remote and diff. Stage verified edits, commit or perform scoped Git operations.",
@@ -307,7 +307,6 @@ class WorkspaceTools:
         self.registry = {tool.name: tool for tool in methods}
 
     def bind(self, prompt: str) -> dict[str, str]:
-        self.git_eligible.clear()
         self.git_push = False
         paths: list[str] = []
         directories: list[Path] = []
@@ -352,7 +351,8 @@ class WorkspaceTools:
                 path = only
         return path
 
-    def write(self, path: Path, old: bytes | None, new: bytes | None, diff: str = "") -> dict[str, Any]:
+    async def write(self, path: Path, old: bytes | None, new: bytes | None, diff: str = "") -> dict[str, Any]:
+        tracked = await self.git_edit_state(path, digest(old))
         revision = self.journal.snapshot(self.session, path, old, digest(new))
         try:
             atomic(path, old, new)
@@ -360,23 +360,35 @@ class WorkspaceTools:
             self.journal.forget(revision)
             raise
         observed = optional_bytes(path)
+        if observed == new:
+            self.record_git_edit(path, tracked, digest(observed))
         return {"verified": observed == new, "path": str(path), "before_sha256": digest(old),
                 "after_sha256": digest(observed), "diff": diff}
 
     async def find_project(self, args: ProjectQuery, external: bool) -> dict[str, Any]:
         return await asyncio.to_thread(discover, self.path(args.path, external), args.name.strip(), args.depth)
 
-    async def git_clean_before_edit(self, path: Path) -> bool:
-        previous = self.git_eligible.get(path)
-        if previous:
-            return path.is_file() and digest(read_bytes(path)) == previous
+    async def git_edit_state(self, path: Path, before: str) -> git_tools.GitEdit | None:
         try:
             repo = await git_tools.repository(path.parent, self.root)
-            relative = path.relative_to(repo).as_posix()
-            dirty = await git_tools.checked(repo, "status", "--porcelain=v1", "--untracked-files=all", "--", relative)
-            return not dirty
+            relative = git_tools.safe_relative(path.relative_to(repo).as_posix())
+            index = await git_tools.index_entry(repo, relative)
+            previous = self.git_eligible.get(path)
+            if previous:
+                return previous if previous.current == before and previous.index == index else None
+            dirty = await git_tools.checked(repo, "status", "--porcelain=v1", "--untracked-files=all",
+                                           "--ignored=matching", "--", relative)
+            return git_tools.GitEdit(before, before, index) if not dirty else None
         except (OSError, ValueError, TimeoutError):
-            return False
+            return None
+
+    def record_git_edit(self, path: Path, eligible: git_tools.GitEdit | None, after: str) -> None:
+        record = git_tools.GitEdit(eligible.baseline, after, eligible.index) if eligible else None
+        self.journal.save_git_edit(self.session, path, record)
+        if record:
+            self.git_eligible[path] = record
+        else:
+            self.git_eligible.pop(path, None)
 
     async def run_git(self, args: GitOperation, external: bool) -> dict[str, Any]:
         path = self.path(args.path, False)
@@ -406,10 +418,8 @@ class WorkspaceTools:
             if len(status.splitlines()) > 1:
                 raise PermissionError("The worktree contains changes. Switching branches was refused.")
             return await git_tools.git(root, "switch", git_tools.ref_name(args.branch))
-        if action == "add":
-            return await git_tools.stage(root, self.root, args.paths, self.git_eligible)
-        if action == "commit":
-            return await git_tools.commit(root, self.root, args.paths, self.git_eligible, args.message)
+        if action in {"add", "commit"}:
+            return await self.git_mutation(args, root)
         remote = git_tools.ref_name(args.remote)
         remote_target = git_tools.remote_url((await git_tools.checked(root, "remote", "get-url", remote)).strip(), self.root)
         if action == "fetch":
@@ -430,6 +440,18 @@ class WorkspaceTools:
             ref = (await git_tools.checked(root, "ls-remote", "--exit-code", remote, f"refs/heads/{branch}")).strip()
             result.update(verified=ref == f"{head}\trefs/heads/{branch}", remote_ref=ref)
         return result
+
+    async def git_mutation(self, args: GitOperation, root: Path) -> dict[str, Any]:
+        previous = self.git_eligible.copy()
+        try:
+            if args.action == "add":
+                return await git_tools.stage(root, self.root, args.paths, self.git_eligible)
+            return await git_tools.commit(root, self.root, args.paths, self.git_eligible, args.message)
+        finally:
+            for path in previous.keys() | self.git_eligible.keys():
+                entry = self.git_eligible.get(path)
+                if entry != previous.get(path):
+                    self.journal.save_git_edit(self.session, path, entry)
 
     async def list_files(self, args: PathArgs, external: bool) -> dict[str, Any]:
         path = self.path(args.path, external)
@@ -476,19 +498,19 @@ class WorkspaceTools:
 
     async def create(self, args: Create, external: bool) -> dict[str, Any]:
         path = self.path(args.path, external, write=True)
-        return self.write(path, None, args.text.encode(args.encoding), diff_text(path, "", args.text))
+        return await self.write(path, None, args.text.encode(args.encoding), diff_text(path, "", args.text))
 
     async def patch(self, args: Patch, external: bool) -> dict[str, Any]:
-        return self.modify(args, external, lambda text: patch_text(text, args.hunks))
+        return await self.modify(args, external, lambda text: patch_text(text, args.hunks))
 
     async def replace(self, args: Replace, external: bool) -> dict[str, Any]:
         def transform(text: str) -> str:
             if text.count(args.old) != 1:
                 raise ValueError("Literal span must occur exactly once")
             return text.replace(args.old, args.new, 1)
-        return self.modify(args, external, transform)
+        return await self.modify(args, external, transform)
 
-    def modify(self, args: Patch | Replace, external: bool, transform: Callable[[str], str]) -> dict[str, Any]:
+    async def modify(self, args: Patch | Replace, external: bool, transform: Callable[[str], str]) -> dict[str, Any]:
         path = self.path(args.path, external, write=True)
         raw = read_bytes(path)
         if digest(raw) != args.sha256:
@@ -498,23 +520,23 @@ class WorkspaceTools:
         revised = transform(original)
         if revised == original:
             raise ValueError("The proposed change has no effect")
-        return self.write(path, raw, bom + revised.encode(encoding), diff_text(path, original, revised))
+        return await self.write(path, raw, bom + revised.encode(encoding), diff_text(path, original, revised))
 
     async def copy(self, args: Transfer, external: bool) -> dict[str, Any]:
-        return self.write(self.path(args.destination, external), None, read_bytes(self.path(args.path, external)))
+        return await self.write(self.path(args.destination, external), None, read_bytes(self.path(args.path, external)))
 
     async def move(self, args: Transfer, external: bool) -> dict[str, Any]:
         origin, destination = self.path(args.path, external), self.path(args.destination, external)
         original = read_bytes(origin)
-        copied = self.write(destination, None, original)
+        copied = await self.write(destination, None, original)
         if not copied["verified"]:
             return copied
-        removed = self.write(origin, original, None)
+        removed = await self.write(origin, original, None)
         return {**copied, "verified": removed["verified"], "removed_path": str(origin)}
 
     async def remove(self, args: PathArgs, external: bool) -> dict[str, Any]:
         path = self.path(args.path, external)
-        return self.write(path, read_bytes(path), None)
+        return await self.write(path, read_bytes(path), None)
 
     async def compare(self, args: Transfer, external: bool) -> dict[str, Any]:
         path = self.path(args.path, external)
@@ -531,10 +553,12 @@ class WorkspaceTools:
         current = optional_bytes(path)
         if digest(current) != expected:
             raise ValueError("The file was changed after the recorded edit. Undo would overwrite that change.")
+        tracked = await self.git_edit_state(path, digest(current))
         atomic(path, current, original)
         observed = optional_bytes(path)
         if observed == original:
             self.journal.forget(revision)
+            self.record_git_edit(path, tracked, digest(observed))
         return {"verified": observed == original, "path": str(path), "original_sha256": digest(original),
                 "restored_sha256": digest(observed)}
 
@@ -645,7 +669,7 @@ class WorkspaceTools:
         target = self.path(args.path, external)
         if target.exists():
             raise ValueError("Download destination already exists")
-        return self.write(target, None, await self.browser.download(args.selector))
+        return await self.write(target, None, await self.browser.download(args.selector))
 
     async def window(self, args: ProcessId, operation: str) -> dict[str, Any]:
         process = self.processes[args.process_id][0]
