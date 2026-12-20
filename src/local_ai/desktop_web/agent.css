@@ -1,0 +1,27 @@
+:root {color-scheme:light; font:15px/1.6 "Segoe UI",sans-serif; color:#24272d; background:#f5f6f8}
+* {box-sizing:border-box}
+body {margin:0; min-height:100vh; display:grid; grid-template-rows:auto 1fr auto}
+header {background:white; border-bottom:1px solid #e0e3e7; display:flex; justify-content:space-between; padding:12px 24px}
+main {width:min(820px,100%); padding:24px; margin:auto; align-self:start}
+article {white-space:pre-wrap; overflow-wrap:anywhere; padding:12px 15px; margin:0 0 15px; border-radius:10px; background:white}
+article.user {margin-left:auto; max-width:80%; background:#e8f1ff}
+details {margin:4px 0; white-space:normal; color:#4e5768}
+details pre {white-space:pre-wrap; overflow-wrap:anywhere; font-size:12px}
+form {width:min(820px,100%); margin:0 auto 16px; padding:12px; background:white; border:1px solid #dce0e7; border-radius:12px; position:sticky; bottom:0}
+textarea {width:100%; resize:vertical; font:inherit; border:0; padding:6px 8px; background:white; color:inherit}
+.controls {display:flex; align-items:center; flex-wrap:wrap; gap:8px}
+button,select {font:inherit; color:inherit; border:1px solid #dce0e7; background:#fff; border-radius:6px; padding:4px 8px}
+button {cursor:pointer} button:disabled {opacity:.6; cursor:default}
+#send {margin-left:auto; color:white; background:#274b8b; border-color:#274b8b}
+#workspace {max-width:240px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+#status {display:block; min-height:1.2rem; font-size:13px; color:#4e5768}
+.sr {position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%)}
+
+.usage { display:block; margin:.25rem 0 .5rem; color:#4c6777; font-size:.76rem }
+
+[hidden] { display: none !important }
+#model-panel { width:min(820px,calc(100% - 2rem)); margin:2rem auto; overflow:auto }
+#model-panel details { border:1px solid #c9dae2; border-radius:.7rem; padding:.75rem 1rem; margin:.65rem 0 }
+#model-panel details p { white-space:pre-line; line-height:1.65 }
+#model-panel summary { cursor:pointer; font-weight:600 }
+#model-panel details button { margin:.2rem .45rem .2rem 0 }

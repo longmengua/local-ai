@@ -37,6 +37,8 @@ try {
     )
     $files += Get-ChildItem -LiteralPath (Join-Path $root 'src') -Recurse -File -Filter '*.py' |
         ForEach-Object { $_.FullName.Substring($root.Length + 1) }
+    $files += Get-ChildItem -LiteralPath (Join-Path $root 'src/local_ai/desktop_web') -File |
+        ForEach-Object { $_.FullName.Substring($root.Length + 1) }
     foreach ($file in $files) {
         $target = Join-Path $backend $file
         New-Item -ItemType Directory -Force -Path (Split-Path $target) | Out-Null

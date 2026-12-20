@@ -1,6 +1,9 @@
 using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
+using System.Net.Http.Headers;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
@@ -9,15 +12,19 @@ namespace LocalAI;
 
 internal sealed partial class DesktopWindow : Form
 {
-    private const int WebPort = 3100;
-    private const int ModelPort = 11534;
+    private readonly int WebPort;
+    private readonly int ModelPort;
     private const int AgentPort = 11541;
-    private static readonly Uri Home = new($"http://127.0.0.1:{WebPort}/");
+    private readonly Uri Home;
+    private readonly bool isolated;
+    private readonly string access = RandomNumberGenerator.GetHexString(48);
+    private readonly string hostAccess = RandomNumberGenerator.GetHexString(48);
+    private static readonly HttpClient desktopHttp = new(new HttpClientHandler { UseProxy = false });
     private readonly string backend = Path.Combine(AppContext.BaseDirectory, "backend");
     private readonly string runtime;
     private readonly string logPath;
     private readonly CancellationTokenSource lifetime = new();
-    private readonly OllamaClient ollama = new(ModelPort);
+    private readonly OllamaClient ollama;
     private readonly Panel chatPage = new() { Dock = DockStyle.Fill, Visible = false };
     private readonly WebView2 web = new() { Dock = DockStyle.Fill };
     private readonly object logLock = new();
@@ -31,10 +38,15 @@ internal sealed partial class DesktopWindow : Form
     private bool migrationPending;
     private bool closing;
 
-    public DesktopWindow()
+    public DesktopWindow(bool isolated = false)
     {
+        this.isolated = isolated;
+        WebPort = isolated ? 13100 : 3100;
+        ModelPort = isolated ? 13534 : 11534;
+        Home = new($"http://127.0.0.1:{WebPort}/");
+        ollama = new(ModelPort);
         runtime = Path.Combine(backend, ".runtime");
-        migrationPending = DesktopMigration.IsPending(runtime);
+        migrationPending = !isolated && DesktopMigration.IsPending(runtime);
         if (!migrationPending) Directory.CreateDirectory(runtime);
         var logDirectory = Path.Combine(backend, "logs");
         Directory.CreateDirectory(logDirectory);
@@ -90,7 +102,7 @@ internal sealed partial class DesktopWindow : Form
         {
             if (migrationPending) status.Text = "找到舊版資料。請關閉舊版，再按「移轉資料並準備」。";
             else if (Installed) await Perform(token => StartChatAsync(token));
-            else status.Text = "選擇「安裝 Open WebUI」準備桌面聊天室與開發代理。";
+            else status.Text = "請先安裝本機執行環境。";
         };
         FormClosing += (_, _) => StopOnClose();
     }
@@ -98,10 +110,7 @@ internal sealed partial class DesktopWindow : Form
     private string OllamaExecutable => Path.Combine(runtime, "ollama", "ollama.exe");
     private bool CoreInstalled => File.Exists(OllamaExecutable);
     private bool Installed => File.Exists(Path.Combine(runtime, "desktop-setup-v1")) && CoreInstalled &&
-        File.Exists(Path.Combine(runtime, "codex", "bin", "codex.exe")) &&
-        File.Exists(Path.Combine(backend, ".venv", "Scripts", "python.exe")) &&
-        File.Exists(Path.Combine(runtime, "open-terminal-venv", "Scripts", "open-terminal.exe")) &&
-        File.Exists(Path.Combine(runtime, "open-webui-venv", "Scripts", "python.exe"));
+        File.Exists(Path.Combine(backend, ".venv", "Scripts", "python.exe"));
 
     private void SetControls(bool busy)
     {
@@ -121,7 +130,7 @@ internal sealed partial class DesktopWindow : Form
         cancel.Visible = cancel.Enabled = busy;
         progress.Visible = busy;
         progress.Style = ProgressBarStyle.Marquee;
-        setup.Text = migrationPending ? "移轉資料並準備" : "安裝 Open WebUI";
+        setup.Text = migrationPending ? "移轉資料並準備" : "安裝執行環境";
         UpdateLaunchLabel();
     }
 
@@ -295,7 +304,12 @@ internal sealed partial class DesktopWindow : Form
         if (MessageBox.Show(this, $"下載本機模型 {model}？", "下載模型", MessageBoxButtons.OKCancel) != DialogResult.OK)
             return;
         await PullModelAsync(model, cancellation);
-        status.Text = $"{model} 下載完成，可以開啟聊天。";
+        await StartChatAsync(cancellation, showChat: false);
+        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(Home, "api/local-ai/desktop"));
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", access);
+        using var response = await desktopHttp.SendAsync(request, cancellation);
+        response.EnsureSuccessStatusCode();
+        status.Text = $"{model} 下載完成，已排入能力驗證。從「返回對話」查看進度。";
     }
 
     private async Task PullModelAsync(string model, CancellationToken cancellation)
@@ -313,11 +327,11 @@ internal sealed partial class DesktopWindow : Form
         models.Text = model;
     }
 
-    private async Task StartChatAsync(CancellationToken cancellation, bool allowDownload = false)
+    private async Task StartChatAsync(CancellationToken cancellation, bool allowDownload = false, bool showChat = true)
     {
         if (assistant is not null)
         {
-            if (!environmentPage.Visible) ShowWebChat();
+            if (showChat && !environmentPage.Visible) ShowWebChat();
             return;
         }
         var installed = await RefreshAsync(cancellation);
@@ -340,32 +354,39 @@ internal sealed partial class DesktopWindow : Form
         }
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         deadline.CancelAfter(TimeSpan.FromMinutes(3));
-        var info = await ollama.InspectAsync(model, deadline.Token);
-        var useAgent = info.Tools;
         RequireAvailablePort(WebPort);
-        if (useAgent) RequireAvailablePort(AgentPort);
         Directory.CreateDirectory(WorkspaceFolder);
-        status.Text = useAgent ? $"正在用 {model} 啟動開發代理…" : $"正在用 {model} 啟動聊天…";
+        status.Text = $"正在用 {model} 啟動本機助手…";
         await EnsureWebViewAsync(deadline.Token);
 
         assistant = StartProcess("Assistant", new()
         {
             ["LOCAL_AI_SELECTED_MODEL"] = model,
-            ["LOCAL_AI_SELECTED_CONTEXT"] = info.Context.ToString(),
-            ["LOCAL_AI_MODEL_SUPPORTS_TOOLS"] = useAgent ? "1" : "0",
-            ["LOCAL_AI_WORKSPACE"] = WorkspaceFolder
+            ["LOCAL_AI_WORKSPACE"] = WorkspaceFolder,
+            ["LOCAL_AI_DESKTOP_ACCESS"] = access,
+            ["LOCAL_AI_DESKTOP_HOST"] = hostAccess
         });
         try
         {
-            if (await assistant.WaitAsync(deadline.Token, drainOutput: false) != 0)
-                throw new InvalidOperationException("聊天服務啟動失敗。請查看記錄檔。");
+            while (true)
+            {
+                deadline.Token.ThrowIfCancellationRequested();
+                if (assistant.HasExited) throw new InvalidOperationException("聊天服務啟動失敗。請查看記錄檔。");
+                try
+                {
+                    using var response = await desktopHttp.GetAsync(new Uri(Home, "health"), deadline.Token);
+                    if (response.IsSuccessStatusCode) break;
+                }
+                catch (HttpRequestException) { }
+                await Task.Delay(250, deadline.Token);
+            }
             preferences = preferences with { Model = model };
             SavePreferences();
-            web.Source = Home;
-            Text = $"Local AI · {model}{(useAgent ? "" : "（聊天模式）")}";
+            web.Source = new Uri(Home, $"agent#{access}");
+            Text = $"Local AI · {model}";
             status.Text = "";
-            if (!environmentPage.Visible) ShowWebChat();
-            else await RefreshEnvironmentAsync();
+            if (showChat && !environmentPage.Visible) ShowWebChat();
+            else if (environmentPage.Visible) await RefreshEnvironmentAsync();
         }
         catch
         {
@@ -386,7 +407,8 @@ internal sealed partial class DesktopWindow : Form
             if (await installer.WaitAsync(cancellation) != 0)
                 throw new InvalidOperationException("Microsoft WebView2 安裝失敗。請查看記錄檔。");
         }
-        var environment = await CoreWebView2Environment.CreateAsync(userDataFolder: Path.Combine(runtime, "webview"));
+        var options = isolated ? new CoreWebView2EnvironmentOptions("--remote-debugging-port=19222") : null;
+        var environment = await CoreWebView2Environment.CreateAsync(userDataFolder: Path.Combine(runtime, "webview"), options: options);
         await web.EnsureCoreWebView2Async(environment);
         cancellation.ThrowIfCancellationRequested();
         var browser = web.CoreWebView2 ?? throw new InvalidOperationException("WebView2 未能初始化。");
@@ -411,9 +433,42 @@ internal sealed partial class DesktopWindow : Form
             if (IsLocal(args.Uri)) browser.Navigate(args.Uri);
             else if (args.IsUserInitiated) OpenInChrome(args.Uri);
         };
+        browser.WebMessageReceived += OnDesktopMessage;
     }
 
-    private static bool IsLocal(string url) => Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
+    private async void OnDesktopMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs args)
+    {
+        if (!IsLocal(args.Source) || new Uri(args.Source).AbsolutePath != "/agent") return;
+        try
+        {
+            using var data = JsonDocument.Parse(args.WebMessageAsJson);
+            var message = data.RootElement;
+            if (message.GetProperty("action").GetString() == "workspace")
+            {
+                OpenSettings();
+                return;
+            }
+            if (message.GetProperty("action").GetString() != "permission" ||
+                !Guid.TryParse(message.GetProperty("session").GetString(), out var session)) return;
+            var full = message.GetProperty("full").GetBoolean();
+            if (full && MessageBox.Show(this, "允許這個對話直接執行本機命令與操作其他本機資料夾？",
+                                        "完全授權", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
+                return;
+            using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(Home, $"api/local-ai/desktop/{session}/permission"));
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", hostAccess);
+            request.Content = new StringContent(JsonSerializer.Serialize(new { full }), Encoding.UTF8, "application/json");
+            using var reply = await desktopHttp.SendAsync(request, lifetime.Token);
+            reply.EnsureSuccessStatusCode();
+            web.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new { action = "permission", session, full }));
+        }
+        catch (Exception error) when (error is JsonException or HttpRequestException or InvalidOperationException or
+                                      KeyNotFoundException or OperationCanceledException)
+        {
+            Log($"Desktop permission request failed: {error.GetType().Name}");
+        }
+    }
+
+    private bool IsLocal(string url) => Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
         uri.Scheme == "http" && uri.Host == Home.Host && uri.Port == Home.Port;
 
     private void OpenInChrome(string url)

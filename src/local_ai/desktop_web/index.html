@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Local AI</title><link rel="stylesheet" href="/agent/agent.css">
+<body>
+  <header><strong>Local AI</strong><div><button id="models" type="button">模型管理</button> <label>對話紀錄 <select id="history"></select></label> <button id="new" type="button">新對話</button></div></header>
+  <section id="model-panel" hidden aria-labelledby="model-title">
+    <h1 id="model-title">模型管理</h1>
+    <p id="admission-summary"></p>
+    <div id="model-status"></div>
+    <p>可透過模型設定下載本機模型。下載後會自動開始驗證，只有通過的模型才會出現在對話選單。</p>
+    <button id="download-report" type="button">下載驗證報告</button> <button id="open-model-setup" type="button">模型下載與設定</button>
+  </section>
+  <main id="chat" aria-label="對話" aria-live="polite"></main>
+  <form id="composer">
+    <label for="prompt" class="sr">訊息</label><textarea id="prompt" placeholder="輸入訊息" required rows="3"></textarea>
+    <div class="controls">
+      <button id="workspace" type="button" title="工作區"></button>
+      <label>模型 <select id="model" required></select></label>
+      <label>Thinking <select id="thinking"><option>Auto</option><option>Instant</option><option>Low</option><option>Medium</option><option>High</option><option>Extra High</option></select></label>
+      <label>權限 <select id="permission"><option value="ask">一般授權</option><option value="full">完全授權</option></select></label>
+      <button id="stop" type="button" disabled>停止</button><button id="send" type="submit" disabled>送出</button>
+    </div>
+    <output id="status" role="status"></output>
+  </form>
+  <script src="/agent/agent.js" defer></script>
+</body></html>

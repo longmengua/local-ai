@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+import os
 import platform
 import re
 import shutil
@@ -21,6 +22,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response, StreamingRes
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from local_ai.config.settings import Settings
+from local_ai.desktop_api import install_desktop
 from local_ai.models.provider import Chat, ModelUnavailable, Ollama, Provider
 
 logger = logging.getLogger("local_ai")
@@ -91,9 +93,11 @@ def create_app(settings: Settings | None = None, provider: Provider | None = Non
         identifier = incoming if re.fullmatch(r"[0-9a-f]{32}", incoming) else uuid.uuid4().hex
         request.state.request_id = identifier
         # CLI 請求通常沒有 Origin，瀏覽器的 POST 則限制在本機開發頁面。
-        if request.method == "POST" and request.headers.get("origin") not in (
-            None, "http://127.0.0.1:8000", "http://localhost:8000",
-        ):
+        desktop_port = os.environ.get("LOCAL_AI_WEB_PORT", "3100")
+        origins = {None, "http://127.0.0.1:8000", "http://localhost:8000"}
+        if request.url.path.startswith("/api/local-ai/desktop/"):
+            origins.add(f"http://127.0.0.1:{desktop_port}")
+        if request.method == "POST" and request.headers.get("origin") not in origins:
             return JSONResponse({"detail": "Origin rejected"}, status_code=403)
         response: Response = await call_next(request)
         response.headers["x-request-id"] = identifier
@@ -198,6 +202,7 @@ def create_app(settings: Settings | None = None, provider: Provider | None = Non
 
         return HTML
 
+    install_desktop(app)
     return app
 
 

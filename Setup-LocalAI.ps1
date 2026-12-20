@@ -1,4 +1,4 @@
-﻿param([switch]$Offline, [switch]$SkipOpenTerminal)
+﻿param([switch]$Offline, [switch]$SkipOpenTerminal, [switch]$DesktopBrowser)
 $ErrorActionPreference = 'Stop'
 $runtime = Join-Path $PSScriptRoot '.runtime'
 $bundledUv = Join-Path $runtime 'tools/uv.exe'
@@ -9,6 +9,7 @@ $env:UV_PROJECT_ENVIRONMENT = Join-Path $PSScriptRoot '.venv'
 if (!$env:UV_CACHE_DIR) { $env:UV_CACHE_DIR = Join-Path $runtime 'uv-cache' }
 $options = @('sync','--locked','--python','3.12.16','--default-index','https://pypi.org/simple')
 if ($Offline) {$options += '--offline'}
+if ($DesktopBrowser) {$options += @('--extra','browser')}
 Push-Location $PSScriptRoot
 try {
   & $uv @options

@@ -8,6 +8,8 @@ Local AI 是 Windows 桌面應用程式，可在本機聊天、讀寫專案檔�
 
 安裝包不含模型。已下載的 Ollama 模型可在 App 裡選取現有資料夾。 [安裝與升級說明](docs/WINDOWS_DESKTOP.md) · [換機與備份](docs/PORTABILITY.md)
 
+桌面版透過本機 Ollama 推論。聊天、讀寫工作區和執行命令共用對話，工具結果可在桌面展開查看。
+
 ## 開發與實驗
 
 - [Windows 搭建教材與架構](docs/local-codex-architecture.html)

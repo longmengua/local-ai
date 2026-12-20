@@ -8,7 +8,7 @@
   <?define PackageName = "Local AI" ?>
   <?define DirectoryName = "LocalAI" ?>
   <?define UpgradeFamily = "{CFFDC685-92B9-492A-A879-39827826D400}" ?>
-  <?define PackageVersion = "1.6.24" ?>
+  <?define PackageVersion = "1.7.0" ?>
   <?endif?>
   <Package Name="$(var.PackageName)"
            Manufacturer="Local AI"

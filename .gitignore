@@ -28,3 +28,4 @@ reports/PHASE1_FINAL_REPORT.md
 /tests/dotnet/bin/
 /tests/dotnet/obj/
 /dist/
+/outputs/local-ai/

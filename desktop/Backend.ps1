@@ -69,31 +69,26 @@ switch ($Action) {
     'Setup' {
         Install-Release tools 'https://github.com/astral-sh/uv/releases/download/0.13.13/uv-x86_64-pc-windows-msvc.zip' 'b656d0fee47bfac6d2656743c74131b248aaadcfa7359fa0b0c05b07d8ed576a' 'uv.exe'
         Install-Ollama
-        Install-Codex
-        Write-Output 'Installing Python, Open WebUI and Open Terminal'
-        & (Join-Path $PSScriptRoot 'Setup-LocalAI.ps1')
+        Write-Output 'Installing Python and the local agent'
+        & (Join-Path $PSScriptRoot 'Setup-LocalAI.ps1') -SkipOpenTerminal -DesktopBrowser
         [IO.File]::WriteAllText((Join-Path $runtime 'desktop-setup-v1'), 'ready')
     }
     'Ollama' {
         $env:OLLAMA_HOST = "127.0.0.1:$env:LOCAL_AI_OLLAMA_PORT"
         $env:OLLAMA_NO_CLOUD = '1'
-        # Ollama's OpenAI-compatible Responses API uses this server-side default.
-        $env:OLLAMA_CONTEXT_LENGTH = '16384'
+        $env:OLLAMA_MAX_LOADED_MODELS = '1'
+        $env:OLLAMA_NUM_PARALLEL = '1'
         # The selected folder can be shared with another Ollama installation.
         $env:OLLAMA_NOPRUNE = '1'
         & (Join-Path $runtime 'ollama/ollama.exe') serve
         exit $LASTEXITCODE
     }
     'Assistant' {
-        $env:LOCAL_AI_CODEX_EXE = Join-Path $runtime 'codex/bin/codex.exe'
-        $options = @{ NoWindow = $true; Desktop = $true; Workspace = $env:LOCAL_AI_WORKSPACE }
-        if ($env:LOCAL_AI_MODEL_SUPPORTS_TOOLS -eq '0') {
-            $options.ChatModel = $env:LOCAL_AI_SELECTED_MODEL
-        } else {
-            $options.CodexModel = $env:LOCAL_AI_SELECTED_MODEL
-            $options.CodexContext = [int]$env:LOCAL_AI_SELECTED_CONTEXT
-        }
-        & (Join-Path $PSScriptRoot 'Start-LocalAI.ps1') @options
+        $env:LOCAL_AI_DESKTOP_STATE = Join-Path $runtime 'desktop-agent'
+        $env:PYTHONPATH = Join-Path $PSScriptRoot 'src'
+        $python = Join-Path $PSScriptRoot '.venv/Scripts/python.exe'
+        & $python -B -m uvicorn local_ai.main:app --host 127.0.0.1 --port $env:LOCAL_AI_WEB_PORT --no-access-log
+        exit $LASTEXITCODE
     }
     'WebView' {
         $installer = Join-Path $runtime 'MicrosoftEdgeWebView2Setup.exe'
