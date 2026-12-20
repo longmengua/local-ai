@@ -1,4 +1,4 @@
-﻿param([switch]$Offline, [switch]$SkipOpenTerminal, [switch]$DesktopBrowser)
+param([switch]$Offline, [switch]$SkipOpenTerminal, [switch]$DesktopBrowser, [switch]$OpenWebUI)
 $ErrorActionPreference = 'Stop'
 $runtime = Join-Path $PSScriptRoot '.runtime'
 $bundledUv = Join-Path $runtime 'tools/uv.exe'
@@ -16,10 +16,8 @@ try {
   if ($LASTEXITCODE) {throw "uv sync failed with exit code $LASTEXITCODE"}
 } finally {Pop-Location}
 
-if (!$SkipOpenTerminal) {
-    & (Join-Path $PSScriptRoot 'Setup-OpenTerminal.ps1') -Offline:$Offline
-
-    # The chat backend must be available even when Docker Desktop is stopped.
+if ($OpenWebUI) {
+    # Open WebUI uses its own pinned Python environment.
     $webuiEnv = Join-Path $runtime 'open-webui-venv'
     $webuiPython = Join-Path $webuiEnv 'Scripts/python.exe'
     $offlineOption = @()

@@ -28,26 +28,40 @@ internal sealed partial class DesktopWindow
     private readonly ComboBox models = new()
     {
         AccessibleName = "模型名稱，展開可查看大小和安裝狀態",
-        DrawMode = DrawMode.OwnerDrawFixed, FlatStyle = FlatStyle.Flat,
-        IntegralHeight = false, BackColor = Color.White, ForeColor = Ink
+        DrawMode = DrawMode.OwnerDrawFixed,
+        FlatStyle = FlatStyle.Flat,
+        IntegralHeight = false,
+        BackColor = Color.White,
+        ForeColor = Ink
     };
     private readonly TextBox modelQuery = new()
     {
-        AccessibleName = "搜尋 Ollama 模型", PlaceholderText = "例如 qwen、DeepSeek",
-        BorderStyle = BorderStyle.None, BackColor = Color.White, ForeColor = Ink
+        AccessibleName = "搜尋 Ollama 模型",
+        PlaceholderText = "例如 qwen、DeepSeek",
+        BorderStyle = BorderStyle.None,
+        BackColor = Color.White,
+        ForeColor = Ink
     };
     private readonly Button searchModels = Action("搜尋模型", true);
     private readonly NumericUpDown minimumSize = new()
     {
-        Maximum = 10_000, DecimalPlaces = 2, Increment = 0.5M, BorderStyle = BorderStyle.None,
-        AccessibleName = "最低參數量（B，0 為不限）", BackColor = Color.White, ForeColor = Ink
+        Maximum = 10_000,
+        DecimalPlaces = 2,
+        Increment = 0.5M,
+        BorderStyle = BorderStyle.None,
+        AccessibleName = "最低參數量（B，0 為不限）",
+        BackColor = Color.White,
+        ForeColor = Ink
     };
     private readonly Label modelCount = Copy("");
     private readonly Label searchState = Copy("");
     private readonly Label selectedModelHint = new ModelBadge
     {
-        AutoSize = true, Padding = new Padding(9, 3, 9, 3), Margin = new Padding(0, 1, 0, 8),
-        BackColor = Canvas, ForeColor = Muted
+        AutoSize = true,
+        Padding = new Padding(9, 3, 9, 3),
+        Margin = new Padding(0, 1, 0, 8),
+        BackColor = Canvas,
+        ForeColor = Muted
     };
     private readonly Label status = Copy("");
     private readonly Label workspacePath = PathLabel();
@@ -72,8 +86,12 @@ internal sealed partial class DesktopWindow
         shell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         var sidebar = new TableLayoutPanel
         {
-            Dock = DockStyle.Fill, BackColor = Rail, Margin = Padding.Empty, Padding = new Padding(14, 24, 14, 18),
-            RowCount = 3, ColumnCount = 1
+            Dock = DockStyle.Fill,
+            BackColor = Rail,
+            Margin = Padding.Empty,
+            Padding = new Padding(14, 24, 14, 18),
+            RowCount = 3,
+            ColumnCount = 1
         };
         sidebar.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         sidebar.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
@@ -183,8 +201,14 @@ internal sealed partial class DesktopWindow
 
     private Control BuildChatHeader()
     {
-        var header = new TableLayoutPanel { Dock = DockStyle.Top, Height = 62, BackColor = Color.White,
-            ColumnCount = 3, Padding = new Padding(18, 8, 18, 8) };
+        var header = new TableLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            Height = 62,
+            BackColor = Color.White,
+            ColumnCount = 5,
+            Padding = new Padding(18, 8, 18, 8)
+        };
         header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -193,6 +217,10 @@ internal sealed partial class DesktopWindow
         header.Controls.Add(label, 0, 0);
         header.Controls.Add(settings, 1, 0);
         header.Controls.Add(environmentFromChat, 2, 0);
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        header.Controls.Add(toolPermission, 3, 0);
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        header.Controls.Add(admissionStatus, 4, 0);
         header.Paint += (_, e) =>
         {
             using var edge = new Pen(Border);
@@ -230,7 +258,9 @@ internal sealed partial class DesktopWindow
         var minimumHeight = LogicalToDeviceUnits(search ? 42 : 54);
         var field = new Panel
         {
-            BackColor = Color.White, Height = minimumHeight, Margin = margin,
+            BackColor = Color.White,
+            Height = minimumHeight,
+            Margin = margin,
             Anchor = AnchorStyles.Left | AnchorStyles.Right
         };
         field.Padding = new Padding(LogicalToDeviceUnits(search ? 37 : 11), 0, LogicalToDeviceUnits(10), 0);
@@ -334,29 +364,45 @@ internal sealed partial class DesktopWindow
         var bitmap = Icon?.ToBitmap();
         var logo = new PictureBox
         {
-            Image = bitmap, Size = new Size(size, size), SizeMode = PictureBoxSizeMode.Zoom,
-            Margin = new Padding(0, 1, 8, 0), TabStop = false
+            Image = bitmap,
+            Size = new Size(size, size),
+            SizeMode = PictureBoxSizeMode.Zoom,
+            Margin = new Padding(0, 1, 8, 0),
+            TabStop = false
         };
         logo.Disposed += (_, _) => bitmap?.Dispose();
         return logo;
     }
 
     private Label Heading(string text, float size, Color? color = null) =>
-        new() { Text = text, AutoSize = true, ForeColor = color ?? Ink, Margin = new Padding(0, 0, 0, 8),
-            Font = new Font(Font.FontFamily, size, FontStyle.Bold) };
+        new()
+        {
+            Text = text,
+            AutoSize = true,
+            ForeColor = color ?? Ink,
+            Margin = new Padding(0, 0, 0, 8),
+            Font = new Font(Font.FontFamily, size, FontStyle.Bold)
+        };
 
     private static Label Copy(string text, Color? color = null) =>
         new() { Text = text, AutoSize = true, ForeColor = color ?? Muted, Margin = new Padding(0, 0, 0, 7) };
 
     private static Label PathLabel() => new()
     {
-        AutoEllipsis = true, Height = 26, ForeColor = Muted, Margin = new Padding(0, 1, 0, 7)
+        AutoEllipsis = true,
+        Height = 26,
+        ForeColor = Muted,
+        Margin = new Padding(0, 1, 0, 7)
     };
 
     private static FlowLayoutPanel ScrollPage() => new()
     {
-        Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true,
-        BackColor = Canvas, Margin = Padding.Empty
+        Dock = DockStyle.Fill,
+        FlowDirection = FlowDirection.TopDown,
+        WrapContents = false,
+        AutoScroll = true,
+        BackColor = Canvas,
+        Margin = Padding.Empty
     };
 
     private static TableLayoutPanel Stack(params Control[] children) => PopulateStack(new TableLayoutPanel(), children);
@@ -395,16 +441,29 @@ internal sealed partial class DesktopWindow
 
     private static Button Action(string text, bool primary = false) => new ProductButton
     {
-        Text = text, UseMnemonic = false, AutoSize = true, MinimumSize = new Size(90, 42),
-        Margin = new Padding(0, 0, 8, 4), Padding = new Padding(12, 1, 12, 1),
-        FlatStyle = FlatStyle.Flat, BackColor = primary ? Accent : Color.White, ForeColor = primary ? Color.White : Ink,
+        Text = text,
+        UseMnemonic = false,
+        AutoSize = true,
+        MinimumSize = new Size(90, 42),
+        Margin = new Padding(0, 0, 8, 4),
+        Padding = new Padding(12, 1, 12, 1),
+        FlatStyle = FlatStyle.Flat,
+        BackColor = primary ? Accent : Color.White,
+        ForeColor = primary ? Color.White : Ink,
         FlatAppearance = { BorderColor = primary ? Accent : Border, MouseOverBackColor = primary ? AccentHover : Tint }
     };
 
     private static Button SectionButton(string text, int icon) => new ProductButton
     {
-        Text = text, NavigationIcon = icon, TextAlign = ContentAlignment.MiddleLeft, BackColor = Rail, ForeColor = Color.White, Height = 44,
-        FlatStyle = FlatStyle.Flat, Padding = new Padding(10, 1, 8, 1), Margin = new Padding(0, 0, 0, 5),
+        Text = text,
+        NavigationIcon = icon,
+        TextAlign = ContentAlignment.MiddleLeft,
+        BackColor = Rail,
+        ForeColor = Color.White,
+        Height = 44,
+        FlatStyle = FlatStyle.Flat,
+        Padding = new Padding(10, 1, 8, 1),
+        Margin = new Padding(0, 0, 0, 5),
         FlatAppearance = { BorderSize = 0, MouseOverBackColor = Color.FromArgb(38, 57, 90) }
     };
 }

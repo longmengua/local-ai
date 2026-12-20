@@ -1,5 +1,6 @@
 """A dedicated Chrome profile. Page content is only an observation."""
 
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
@@ -60,7 +61,7 @@ class DesktopBrowser:
 
     async def inspect(self) -> dict[str, Any]:
         page = self.current()
-        return {"verified": True, "url": page.url, "title": await page.title(),
+        return {"verified": True, "url": page.url, "title": await page.title(), "observed_at": datetime.now(UTC).isoformat(),
                 "text": (await page.locator("body").inner_text(timeout=5000))[:12000]}
 
     async def fill(self, selector: str, value: str) -> dict[str, Any]:

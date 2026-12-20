@@ -8,9 +8,9 @@
 |---|---|
 | `backend\.runtime\ollama-models` | 已下載的模型 |
 | `backend\.runtime\open-webui-data` | 對話、設定及簽章金鑰 |
-| `backend\.runtime\codex-terminal-11541` | Codex 工作階段與本機金鑰 |
+| backend\.runtime\desktop-agent | Agent 任務與檔案快照 |
 | `backend\.runtime\desktop-preferences.json` | 模型及工作區選擇 |
 
-聊天和金鑰請放在私有備份。外部模型資料夾和專案工作區依原本位置另外保管。從舊版 Windows 安裝升級時，在桌面程式選擇 **移轉資料並準備**。 [升級與回滾](WINDOWS_DESKTOP.md#升級與移轉)
+聊天和金鑰請放在私有備份。外部模型資料夾和專案工作區依原本位置另外保管。從舊版 Windows 安裝升級時，在桌面程式選擇 **移轉資料並準備**。 [升級與回滾](WINDOWS_DESKTOP.md)
 
-Git 遠端是 `git@github.com:longmengua/local-ai.git`，用於管理原始碼、教材和建置設定。 [Windows 研發環境](WINDOWS_NATIVE.md)
+Git 遠端是 `git@github.com:longmengua/local-ai.git`，用於管理原始碼、教材和建置設定。 [架構與研發入口](ARCHITECTURE.md)

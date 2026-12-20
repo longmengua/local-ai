@@ -20,9 +20,11 @@ from uuid import uuid4
 import psutil
 from pydantic import BaseModel, ConfigDict, Field
 
+from local_ai import git_tools
 from local_ai.browser_tools import DesktopBrowser
 from local_ai.events import Journal
 from local_ai.permissions import local_path
+from local_ai.project_discovery import discover
 
 LIMIT = 512 * 1024
 ABSENT = "absent"
@@ -141,6 +143,20 @@ class Command(Args):
     seconds: int = Field(default=50, ge=1, le=100)
 
 
+class GitOperation(PathArgs):
+    action: Literal["status", "diff", "log", "branch", "switch", "clone", "fetch", "pull", "add", "commit", "push"]
+    paths: list[str] = Field(default_factory=list, max_length=50)
+    branch: str = ""
+    remote: str = "origin"
+    url: str = ""
+    message: str = Field(default="", max_length=1000)
+
+
+class ProjectQuery(PathArgs):
+    name: str = Field(min_length=1, max_length=160)
+    depth: int = Field(default=3, ge=0, le=5)
+
+
 class ProcessId(Args):
     process_id: str
 
@@ -237,7 +253,13 @@ class WorkspaceTools:
         self.task_root = self.root
         self.references: dict[str, str] = {}
         self.explicit_targets: tuple[str, ...] = ()
+        self.git_eligible: dict[Path, str] = {}
+        self.git_push = False
         methods = [
+            Tool("git", "Inspect repo status, branch, remote and diff. Stage verified edits, commit or perform scoped Git operations.",
+                 GitOperation, "restricted", 110, self.run_git),
+            Tool("find_project", "Find a named project and its build files below a scoped directory",
+                 ProjectQuery, "read", 20, self.find_project),
             Tool("list_files", "List names in a directory", PathArgs, "read", 5, self.list_files),
             Tool("search_files", "Find literal text in local UTF-8 files", Search, "read", 8, self.search),
             Tool("read_file", "Read text, exact lines, and SHA-256 before editing", Read, "read", 5, self.read),
@@ -285,6 +307,8 @@ class WorkspaceTools:
         self.registry = {tool.name: tool for tool in methods}
 
     def bind(self, prompt: str) -> dict[str, str]:
+        self.git_eligible.clear()
+        self.git_push = False
         paths: list[str] = []
         directories: list[Path] = []
         for groups in QUOTED.findall(prompt):
@@ -338,6 +362,74 @@ class WorkspaceTools:
         observed = optional_bytes(path)
         return {"verified": observed == new, "path": str(path), "before_sha256": digest(old),
                 "after_sha256": digest(observed), "diff": diff}
+
+    async def find_project(self, args: ProjectQuery, external: bool) -> dict[str, Any]:
+        return await asyncio.to_thread(discover, self.path(args.path, external), args.name.strip(), args.depth)
+
+    async def git_clean_before_edit(self, path: Path) -> bool:
+        previous = self.git_eligible.get(path)
+        if previous:
+            return path.is_file() and digest(read_bytes(path)) == previous
+        try:
+            repo = await git_tools.repository(path.parent, self.root)
+            relative = path.relative_to(repo).as_posix()
+            dirty = await git_tools.checked(repo, "status", "--porcelain=v1", "--untracked-files=all", "--", relative)
+            return not dirty
+        except (OSError, ValueError, TimeoutError):
+            return False
+
+    async def run_git(self, args: GitOperation, external: bool) -> dict[str, Any]:
+        path = self.path(args.path, False)
+        action = args.action
+        if action == "clone":
+            if path.exists():
+                raise ValueError("Clone destination must not already exist")
+            source = git_tools.remote_url(args.url, self.root)
+            result = await git_tools.git(path.parent, "clone", "--", source, str(path), timeout=95)
+            result["verified"] = result["verified"] and (path / ".git").exists()
+            return result
+        root = await git_tools.repository(path, self.root)
+        status = await git_tools.checked(root, "status", "--porcelain=v1", "--branch")
+        if action == "status":
+            return {"verified": True, "repository": str(root), "status": status,
+                    "remotes": await git_tools.checked(root, "remote")}
+        if action == "diff":
+            return await git_tools.git(root, "diff", "HEAD", "--no-ext-diff", "--no-textconv", "--",
+                                       *[git_tools.safe_relative(item) for item in args.paths])
+        if action == "log":
+            return await git_tools.git(root, "log", "-10", "--oneline")
+        if action == "branch":
+            if not args.branch:
+                return await git_tools.git(root, "branch", "--list")
+            return await git_tools.git(root, "branch", git_tools.ref_name(args.branch))
+        if action == "switch":
+            if len(status.splitlines()) > 1:
+                raise PermissionError("The worktree contains changes. Switching branches was refused.")
+            return await git_tools.git(root, "switch", git_tools.ref_name(args.branch))
+        if action == "add":
+            return await git_tools.stage(root, self.root, args.paths, self.git_eligible)
+        if action == "commit":
+            return await git_tools.commit(root, self.root, args.paths, self.git_eligible, args.message)
+        remote = git_tools.ref_name(args.remote)
+        remote_target = git_tools.remote_url((await git_tools.checked(root, "remote", "get-url", remote)).strip(), self.root)
+        if action == "fetch":
+            return await git_tools.git(root, "fetch", "--no-tags", remote, timeout=95)
+        if action == "pull":
+            if len(status.splitlines()) > 1:
+                raise PermissionError("The worktree contains changes. Pull was refused.")
+            return await git_tools.git(root, "pull", "--ff-only", remote, git_tools.ref_name(args.branch), timeout=95)
+        if not self.git_push:
+            raise PermissionError("This task does not explicitly authorize a Git push")
+        branch = git_tools.ref_name(args.branch)
+        push_target = git_tools.remote_url((await git_tools.checked(root, "remote", "get-url", "--push", remote)).strip(), self.root)
+        if push_target != remote_target:
+            raise PermissionError("The push URL differs from the configured fetch URL")
+        result = await git_tools.git(root, "push", remote, f"HEAD:refs/heads/{branch}", timeout=95)
+        if result["verified"]:
+            head = (await git_tools.checked(root, "rev-parse", "HEAD")).strip()
+            ref = (await git_tools.checked(root, "ls-remote", "--exit-code", remote, f"refs/heads/{branch}")).strip()
+            result.update(verified=ref == f"{head}\trefs/heads/{branch}", remote_ref=ref)
+        return result
 
     async def list_files(self, args: PathArgs, external: bool) -> dict[str, Any]:
         path = self.path(args.path, external)

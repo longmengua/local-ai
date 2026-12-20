@@ -25,7 +25,12 @@ class RequestTurn(Body):
     task: str
     model: str
     prompt: str = Field(min_length=1, max_length=16000)
+    attachments: list[str] = Field(default_factory=list, max_length=8)
     thinking: Literal["Auto", "Instant", "Low", "Medium", "High", "Extra High"] = "Auto"
+
+
+class StopRequest(Body):
+    task: str | None = None
 
 
 class Approval(Body):
@@ -124,16 +129,19 @@ def install_desktop(app: FastAPI) -> None:
         return {"messages": active.history, "full": active.full}
 
     @app.post("/api/local-ai/desktop/{session}/turn")
-    async def start(session: str, turn: RequestTurn, request: Request) -> dict[str, str]:
+    async def start(session: str, turn: RequestTurn, request: Request) -> dict[str, object]:
         require(request)
         await agent.admission.scan()
         if not agent.admission.compatible(turn.model):
             agent.admission.schedule()
             raise HTTPException(409, "模型尚未通過能力驗證")
+        if sum(map(len, turn.attachments)) > 18000:
+            raise HTTPException(413, "附件文字超過本機 Agent 限制")
         task = identifier(turn.task)
-        if not agent.start(get_session(session), task, turn.model, turn.prompt, turn.thinking):
+        previously_started = bool(agent.journal.since(task, 0))
+        if not agent.start(get_session(session), task, turn.model, turn.prompt, turn.thinking, turn.attachments):
             raise HTTPException(409, "此對話已有任務執行中，或識別碼無效")
-        return {"task": task}
+        return {"task": task, "new": not previously_started}
 
     @app.get("/api/local-ai/desktop/{session}/events/{task}")
     async def stream(session: str, task: str, request: Request, after: int = 0) -> StreamingResponse:
@@ -157,9 +165,12 @@ def install_desktop(app: FastAPI) -> None:
         return StreamingResponse(events(), media_type="application/x-ndjson", headers={"Cache-Control": "no-store"})
 
     @app.post("/api/local-ai/desktop/{session}/stop")
-    async def stop(session: str, request: Request) -> dict[str, bool]:
+    async def stop(session: str, request: Request, body: StopRequest) -> dict[str, bool]:
         require(request)
-        await agent.cancel(get_session(session))
+        active = get_session(session)
+        if body.task and active.active_task != identifier(body.task):
+            return {"ok": False}
+        await agent.cancel(active)
         return {"ok": True}
 
     @app.post("/api/local-ai/desktop/{session}/approval/{task}/{call}")

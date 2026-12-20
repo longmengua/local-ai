@@ -28,17 +28,12 @@ try {
 
     # The installer stages a fixed source allowlist and cannot pick up a local .runtime, model or chat database.
     $files = @(
-        'Start-LocalAI.ps1', 'Start-CodexTerminal.ps1', 'Setup-LocalAI.ps1', 'Setup-OpenTerminal.ps1',
-        'pyproject.toml', 'uv.lock', 'deployment/open-webui-agent-default.js',
-        'scripts/windows/start_webui.py', 'scripts/windows/local_codex_profile.py', 'scripts/windows/deepseek_responses.py',
-        'scripts/windows/desktop_workflow.py',
-        'scripts/windows/webui_host_approval.py', 'scripts/windows/webui_restart_recovery.py',
-        'scripts/windows/task_completion.py'
+        'Setup-LocalAI.ps1', 'pyproject.toml', 'uv.lock',
+        'scripts/windows/start_engineering_webui.py'
     )
     $files += Get-ChildItem -LiteralPath (Join-Path $root 'src') -Recurse -File -Filter '*.py' |
         ForEach-Object { $_.FullName.Substring($root.Length + 1) }
-    $files += Get-ChildItem -LiteralPath (Join-Path $root 'src/local_ai/desktop_web') -File |
-        ForEach-Object { $_.FullName.Substring($root.Length + 1) }
+    $files += 'src/local_ai/desktop_web/windows_surface.ps1'
     foreach ($file in $files) {
         $target = Join-Path $backend $file
         New-Item -ItemType Directory -Force -Path (Split-Path $target) | Out-Null

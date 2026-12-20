@@ -17,7 +17,7 @@ $baseline = Join-Path $repo "outputs/local-ai/phase0-$sha"
 if (!$Resume -and (Test-Path -LiteralPath $root)) { throw 'Select a new RunId or use -Resume.' }
 if ($Resume -and !(Test-Path -LiteralPath $root)) { throw 'No run directory to resume.' }
 New-Item -ItemType Directory -Force -Path $root | Out-Null
-$acceptance = Join-Path $repo 'Local-AI-Phases/ACCEPTANCE.md'
+$acceptance = Join-Path $repo 'docs/ACCEPTANCE.md'
 if (Test-Path -LiteralPath $acceptance) { Copy-Item -LiteralPath $acceptance -Destination $root }
 $checkFailures = 0
 $checkBlocked = 0
@@ -81,9 +81,10 @@ try {
             $ownsFixture = $true
         }
         if (Test-Path -LiteralPath $fixturePath) {
-            $parameters = @('scripts/windows/verify_direct_desktop.mjs',$root,'all')
-            if (Test-Path -LiteralPath (Join-Path $root 'desktop-all.json')) { $parameters += '--resume' }
-            Check 'desktop-e2e' 'node.exe' $parameters 8500
+            Check 'open-webui-e2e' 'node.exe' @('scripts/windows/verify_engineering_webui.mjs',$root) 420
+            if (Test-Path -LiteralPath (Join-Path $root 'desktop-blocked.json')) {
+                $checkBlocked++
+            }
         } else { $checkBlocked++ }
     }
     $platform = Join-Path $root 'platform'

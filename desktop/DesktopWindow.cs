@@ -14,7 +14,8 @@ internal sealed partial class DesktopWindow : Form
 {
     private readonly int WebPort;
     private readonly int ModelPort;
-    private const int AgentPort = 11541;
+    private readonly int AgentPort;
+    private readonly Uri AgentHome;
     private readonly Uri Home;
     private readonly bool isolated;
     private readonly string access = RandomNumberGenerator.GetHexString(48);
@@ -30,6 +31,9 @@ internal sealed partial class DesktopWindow : Form
     private readonly object logLock = new();
     private OwnedProcess? modelServer;
     private OwnedProcess? assistant;
+    private OwnedProcess? webUi;
+    private readonly Button admissionStatus = new() { Text = "模型驗證", AutoSize = true };
+    private readonly Button toolPermission = new() { Text = "工具權限", AutoSize = true };
     private CancellationTokenSource? operation;
     private Preferences preferences;
     private ModelChoice[] installedModels = [];
@@ -43,6 +47,8 @@ internal sealed partial class DesktopWindow : Form
         this.isolated = isolated;
         WebPort = isolated ? 13100 : 3100;
         ModelPort = isolated ? 13534 : 11534;
+        AgentPort = isolated ? 13101 : 3101;
+        AgentHome = new($"http://127.0.0.1:{AgentPort}/");
         Home = new($"http://127.0.0.1:{WebPort}/");
         ollama = new(ModelPort);
         runtime = Path.Combine(backend, ".runtime");
@@ -93,6 +99,8 @@ internal sealed partial class DesktopWindow : Form
                     await RefreshAsync(ct);
                 });
         };
+        admissionStatus.Click += async (_, _) => await Perform(ShowAdmissionAsync);
+        toolPermission.Click += async (_, _) => await Perform(ChangeChatPermissionAsync);
         settings.Click += (_, _) => OpenSettings();
         environmentFromChat.Click += (_, _) => OpenSettings(SettingsSection.Environment);
         returnToChat.Click += (_, _) => ShowWebChat();
@@ -110,7 +118,8 @@ internal sealed partial class DesktopWindow : Form
     private string OllamaExecutable => Path.Combine(runtime, "ollama", "ollama.exe");
     private bool CoreInstalled => File.Exists(OllamaExecutable);
     private bool Installed => File.Exists(Path.Combine(runtime, "desktop-setup-v1")) && CoreInstalled &&
-        File.Exists(Path.Combine(backend, ".venv", "Scripts", "python.exe"));
+        File.Exists(Path.Combine(backend, ".venv", "Scripts", "python.exe")) &&
+        File.Exists(Path.Combine(runtime, "open-webui-venv", "Scripts", "python.exe"));
 
     private void SetControls(bool busy)
     {
@@ -305,7 +314,7 @@ internal sealed partial class DesktopWindow : Form
             return;
         await PullModelAsync(model, cancellation);
         await StartChatAsync(cancellation, showChat: false);
-        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(Home, "api/local-ai/desktop"));
+        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(AgentHome, "api/local-ai/desktop"));
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", access);
         using var response = await desktopHttp.SendAsync(request, cancellation);
         response.EnsureSuccessStatusCode();
@@ -355,6 +364,7 @@ internal sealed partial class DesktopWindow : Form
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         deadline.CancelAfter(TimeSpan.FromMinutes(3));
         RequireAvailablePort(WebPort);
+        RequireAvailablePort(AgentPort);
         Directory.CreateDirectory(WorkspaceFolder);
         status.Text = $"正在用 {model} 啟動本機助手…";
         await EnsureWebViewAsync(deadline.Token);
@@ -363,26 +373,23 @@ internal sealed partial class DesktopWindow : Form
         {
             ["LOCAL_AI_SELECTED_MODEL"] = model,
             ["LOCAL_AI_WORKSPACE"] = WorkspaceFolder,
+            ["LOCAL_AI_WEB_PORT"] = AgentPort.ToString(),
             ["LOCAL_AI_DESKTOP_ACCESS"] = access,
             ["LOCAL_AI_DESKTOP_HOST"] = hostAccess
         });
         try
         {
-            while (true)
+            await WaitForBackendAsync(assistant, new Uri(AgentHome, "health"), deadline.Token);
+            webUi = StartProcess("OpenWebUI", new()
             {
-                deadline.Token.ThrowIfCancellationRequested();
-                if (assistant.HasExited) throw new InvalidOperationException("聊天服務啟動失敗。請查看記錄檔。");
-                try
-                {
-                    using var response = await desktopHttp.GetAsync(new Uri(Home, "health"), deadline.Token);
-                    if (response.IsSuccessStatusCode) break;
-                }
-                catch (HttpRequestException) { }
-                await Task.Delay(250, deadline.Token);
-            }
+                ["LOCAL_AI_WEBUI_PORT"] = WebPort.ToString(),
+                ["LOCAL_AI_AGENT_PORT"] = AgentPort.ToString(),
+                ["LOCAL_AI_DESKTOP_ACCESS"] = access
+            });
+            await WaitForBackendAsync(webUi, new Uri(Home, "api/local-ai/health"), deadline.Token);
             preferences = preferences with { Model = model };
             SavePreferences();
-            web.Source = new Uri(Home, $"agent#{access}");
+            web.Source = Home;
             Text = $"Local AI · {model}";
             status.Text = "";
             if (showChat && !environmentPage.Visible) ShowWebChat();
@@ -390,6 +397,8 @@ internal sealed partial class DesktopWindow : Form
         }
         catch
         {
+            webUi?.Dispose();
+            webUi = null;
             assistant.Dispose();
             assistant = null;
             throw;
@@ -427,45 +436,162 @@ internal sealed partial class DesktopWindow : Form
             args.Cancel = true;
             if (args.IsUserInitiated) OpenInChrome(args.Uri);
         };
+        browser.SourceChanged += (_, _) => toolPermission.Text = "工具權限";
         browser.NewWindowRequested += (_, args) =>
         {
             args.Handled = true;
             if (IsLocal(args.Uri)) browser.Navigate(args.Uri);
             else if (args.IsUserInitiated) OpenInChrome(args.Uri);
         };
-        browser.WebMessageReceived += OnDesktopMessage;
+
     }
 
-    private async void OnDesktopMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs args)
+    private async Task ShowAdmissionAsync(CancellationToken cancellation)
     {
-        if (!IsLocal(args.Source) || new Uri(args.Source).AbsolutePath != "/agent") return;
-        try
+        using var dialog = new Form
         {
-            using var data = JsonDocument.Parse(args.WebMessageAsJson);
-            var message = data.RootElement;
-            if (message.GetProperty("action").GetString() == "workspace")
+            Text = "模型驗證",
+            Width = 640,
+            Height = 420,
+            StartPosition = FormStartPosition.CenterParent,
+            MinimizeBox = false,
+            MaximizeBox = false
+        };
+        var model = new ComboBox
+        {
+            Dock = DockStyle.Top,
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            AccessibleName = "已下載的模型"
+        };
+        var details = new TextBox
+        {
+            Dock = DockStyle.Fill,
+            Multiline = true,
+            ReadOnly = true,
+            ScrollBars = ScrollBars.Vertical,
+            AccessibleName = "模型驗證進度與原因"
+        };
+        var controls = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 45 };
+        dialog.Controls.Add(details);
+        dialog.Controls.Add(model);
+        dialog.Controls.Add(controls);
+        var entries = new Dictionary<string, string>();
+
+        async Task RefreshAsync()
+        {
+            var selected = model.SelectedItem as string;
+            using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(AgentHome, "api/local-ai/desktop"));
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", access);
+            using var response = await desktopHttp.SendAsync(request, cancellation);
+            response.EnsureSuccessStatusCode();
+            using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellation));
+            entries.Clear();
+            foreach (var item in document.RootElement.GetProperty("admission").GetProperty("models").EnumerateArray())
             {
-                OpenSettings();
-                return;
+                var name = item.GetProperty("name").GetString()!;
+                var reason = item.TryGetProperty("reason", out var message) ? message.GetString() : "等待能力驗證";
+                var label = item.GetProperty("status").GetString();
+                var paused = item.TryGetProperty("paused", out var isPaused) && isPaused.GetBoolean();
+                entries[name] = $"{label}{(paused ? " · 已暫停" : "")}\n{reason}";
             }
-            if (message.GetProperty("action").GetString() != "permission" ||
-                !Guid.TryParse(message.GetProperty("session").GetString(), out var session)) return;
-            var full = message.GetProperty("full").GetBoolean();
-            if (full && MessageBox.Show(this, "允許這個對話直接執行本機命令與操作其他本機資料夾？",
-                                        "完全授權", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
-                return;
-            using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(Home, $"api/local-ai/desktop/{session}/permission"));
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", hostAccess);
-            request.Content = new StringContent(JsonSerializer.Serialize(new { full }), Encoding.UTF8, "application/json");
-            using var reply = await desktopHttp.SendAsync(request, lifetime.Token);
-            reply.EnsureSuccessStatusCode();
-            web.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new { action = "permission", session, full }));
+            model.Items.Clear();
+            model.Items.AddRange(entries.Keys.ToArray());
+            if (selected is not null && entries.ContainsKey(selected)) model.SelectedItem = selected;
+            else if (model.Items.Count != 0) model.SelectedIndex = 0;
+            else details.Text = "沒有可驗證的本機模型。";
         }
-        catch (Exception error) when (error is JsonException or HttpRequestException or InvalidOperationException or
-                                      KeyNotFoundException or OperationCanceledException)
+
+        model.SelectedIndexChanged += (_, _) =>
         {
-            Log($"Desktop permission request failed: {error.GetType().Name}");
+            if (model.SelectedItem is string selected) details.Text = entries[selected];
+        };
+        foreach (var (action, label) in new[] { ("refresh", "更新狀態"), ("retry", "重新驗證"),
+                                               ("pause", "暫停"), ("resume", "繼續"), ("cancel", "取消驗證") })
+        {
+            var button = new Button { Text = label, AutoSize = true };
+            controls.Controls.Add(button);
+            button.Click += async (_, _) =>
+            {
+                controls.Enabled = false;
+                try
+                {
+                    if (action != "refresh" && model.SelectedItem is string name)
+                    {
+                        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(AgentHome, "api/local-ai/desktop/models/control"));
+                        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", access);
+                        request.Content = new StringContent(JsonSerializer.Serialize(new { model = name, action }), Encoding.UTF8, "application/json");
+                        using var response = await desktopHttp.SendAsync(request, cancellation);
+                        response.EnsureSuccessStatusCode();
+                    }
+                    if (!dialog.IsDisposed) await RefreshAsync();
+                }
+                catch (Exception error) when (error is HttpRequestException or JsonException or OperationCanceledException)
+                {
+                    if (!dialog.IsDisposed) details.Text = "暫時無法取得驗證狀態。";
+                }
+                finally { if (!dialog.IsDisposed) controls.Enabled = true; }
+            };
         }
+        await RefreshAsync();
+        dialog.ShowDialog(this);
+    }
+
+    private static async Task WaitForBackendAsync(OwnedProcess process, Uri health, CancellationToken cancellation)
+    {
+        while (true)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            if (process.HasExited) throw new InvalidOperationException("本機服務啟動失敗。請查看記錄檔。");
+            try
+            {
+                using var response = await desktopHttp.GetAsync(health, cancellation);
+                if (response.IsSuccessStatusCode) return;
+            }
+            catch (HttpRequestException) { }
+            await Task.Delay(250, cancellation);
+        }
+    }
+
+    private async Task ChangeChatPermissionAsync(CancellationToken cancellation)
+    {
+        if (web.CoreWebView2 is null || !IsLocal(web.Source.AbsoluteUri) ||
+            !web.Source.AbsolutePath.StartsWith("/c/", StringComparison.Ordinal))
+        {
+            MessageBox.Show(this, "先開啟已儲存的 Open WebUI 對話。", "工具權限");
+            return;
+        }
+        var original = web.Source;
+        var expression = """
+            (async () => {
+              const chat = new URL(location.href).pathname.split('/')[2];
+              const token = localStorage.getItem('token');
+              const response = await fetch('/api/local-ai/session/' + encodeURIComponent(chat),
+                 { headers: token ? { Authorization: 'Bearer ' + token } : {} });
+              return response.ok ? (await response.json()).session : null;
+            })()
+            """;
+        var lookup = await web.CoreWebView2.CallDevToolsProtocolMethodAsync("Runtime.evaluate",
+            JsonSerializer.Serialize(new { expression, awaitPromise = true, returnByValue = true }));
+        using var result = JsonDocument.Parse(lookup);
+        if (web.Source != original || !result.RootElement.TryGetProperty("result", out var value) ||
+            !value.TryGetProperty("value", out var id) || id.ValueKind != JsonValueKind.String ||
+            !Guid.TryParse(id.GetString(), out var session))
+            throw new InvalidOperationException("無法驗證這個 Open WebUI 對話。");
+        using var current = new HttpRequestMessage(HttpMethod.Get, new Uri(AgentHome, $"api/local-ai/desktop/{session}/history"));
+        current.Headers.Authorization = new AuthenticationHeaderValue("Bearer", access);
+        using var state = await desktopHttp.SendAsync(current, cancellation);
+        state.EnsureSuccessStatusCode();
+        using var data = JsonDocument.Parse(await state.Content.ReadAsStringAsync(cancellation));
+        var full = !data.RootElement.GetProperty("full").GetBoolean();
+        var text = full ? "允許目前這個對話直接執行本機操作？" : "恢復一般授權並停止目前執行中的工作？";
+        if (MessageBox.Show(this, text, "工具權限", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes ||
+            web.Source != original) return;
+        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(AgentHome, $"api/local-ai/desktop/{session}/permission"));
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", hostAccess);
+        request.Content = new StringContent(JsonSerializer.Serialize(new { full }), Encoding.UTF8, "application/json");
+        using var response = await desktopHttp.SendAsync(request, cancellation);
+        response.EnsureSuccessStatusCode();
+        toolPermission.Text = full ? "工具權限 · 完全授權" : "工具權限 · 一般授權";
     }
 
     private bool IsLocal(string url) => Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
@@ -510,6 +636,12 @@ internal sealed partial class DesktopWindow : Form
     private async Task CloseWebChatAsync(CancellationToken cancellation)
     {
         web.Source = new Uri("about:blank");
+        if (webUi is not null)
+        {
+            using var process = webUi;
+            webUi = null;
+            await process.StopAsync();
+        }
         chatPage.Hide();
         setupPage.Show();
         Text = "Local AI";
@@ -568,7 +700,7 @@ internal sealed partial class DesktopWindow : Form
     private OwnedProcess StartProcess(string action, Dictionary<string, string>? options = null, bool showStages = false)
     {
         options ??= new();
-        options["LOCAL_AI_WEB_PORT"] = WebPort.ToString();
+        options.TryAdd("LOCAL_AI_WEB_PORT", WebPort.ToString());
         options["LOCAL_AI_OLLAMA_PORT"] = ModelPort.ToString();
         options["LOCAL_AI_CODEX_PORT"] = AgentPort.ToString();
         options["OLLAMA_MODELS"] = ModelFolder;
@@ -603,6 +735,7 @@ internal sealed partial class DesktopWindow : Form
         closing = true;
         lifetime.Cancel();
         web.Dispose();
+        webUi?.Dispose();
         assistant?.Dispose();
         modelServer?.Dispose();
         ollama.Dispose();

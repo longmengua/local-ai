@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][ValidateSet('Core','Codex','Setup','Ollama','Assistant','WebView','Migrate')][string]$Action)
+param([Parameter(Mandatory)][ValidateSet('Core','Setup','Ollama','Assistant','OpenWebUI','WebView','Migrate')][string]$Action)
 
 $ErrorActionPreference = 'Stop'
 if ($Action -eq 'Migrate') {
@@ -59,18 +59,13 @@ function Install-Ollama {
     Install-Release ollama 'https://github.com/ollama/ollama/releases/download/v0.40.21/ollama-windows-amd64.zip' 'fa72024c5efea1161a595d09838e045f2a100feb8ab0c01f4d5b3c9d92c64130' 'ollama.exe'
 }
 
-function Install-Codex {
-    Install-Release codex 'https://github.com/openai/codex/releases/download/rust-v0.174.0-alpha.17/codex-package-x86_64-pc-windows-msvc.tar.gz' 'a67d0685617c48b262bc14c80902b7a17ba59ac2609b4db5a91adb65209c6bbf' 'bin/codex.exe'
-}
-
 switch ($Action) {
     'Core' { Install-Ollama }
-    'Codex' { Install-Codex }
     'Setup' {
         Install-Release tools 'https://github.com/astral-sh/uv/releases/download/0.13.13/uv-x86_64-pc-windows-msvc.zip' 'b656d0fee47bfac6d2656743c74131b248aaadcfa7359fa0b0c05b07d8ed576a' 'uv.exe'
         Install-Ollama
         Write-Output 'Installing Python and the local agent'
-        & (Join-Path $PSScriptRoot 'Setup-LocalAI.ps1') -SkipOpenTerminal -DesktopBrowser
+        & (Join-Path $PSScriptRoot 'Setup-LocalAI.ps1') -SkipOpenTerminal -DesktopBrowser -OpenWebUI
         [IO.File]::WriteAllText((Join-Path $runtime 'desktop-setup-v1'), 'ready')
     }
     'Ollama' {
@@ -88,6 +83,13 @@ switch ($Action) {
         $env:PYTHONPATH = Join-Path $PSScriptRoot 'src'
         $python = Join-Path $PSScriptRoot '.venv/Scripts/python.exe'
         & $python -B -m uvicorn local_ai.main:app --host 127.0.0.1 --port $env:LOCAL_AI_WEB_PORT --no-access-log
+        exit $LASTEXITCODE
+    }
+    'OpenWebUI' {
+        $env:LOCAL_AI_WEBUI_DATA = Join-Path $runtime 'open-webui-data'
+        $env:PYTHONPATH = Join-Path $PSScriptRoot 'src'
+        $python = Join-Path $runtime 'open-webui-venv/Scripts/python.exe'
+        & $python -B (Join-Path $PSScriptRoot 'scripts/windows/start_engineering_webui.py')
         exit $LASTEXITCODE
     }
     'WebView' {

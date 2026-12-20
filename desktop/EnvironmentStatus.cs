@@ -27,20 +27,17 @@ internal static partial class EnvironmentStatus
     {
         var runtime = Path.Combine(backend, ".runtime");
         var ollama = Path.Combine(runtime, "ollama", "ollama.exe");
-        var codex = Path.Combine(runtime, "codex", "bin", "codex.exe");
         var python = Path.Combine(backend, ".venv");
         var webUi = Path.Combine(runtime, "open-webui-venv");
-        var terminal = Path.Combine(runtime, "open-terminal-venv");
         var localOllama = $"http://127.0.0.1:{modelPort}";
         var ollamaProbe = ProbeAsync(modelPort, "/api/version", root => String(root, "version"), cancellation);
         var webProbe = ProbeAsync(webPort, "/api/local-ai/health", root =>
-            root.TryGetProperty("status", out var status) && status.ValueKind == JsonValueKind.True &&
-            root.TryGetProperty("host_approval", out var approval) && approval.ValueKind == JsonValueKind.True
+            root.TryGetProperty("ready", out var status) && status.ValueKind == JsonValueKind.True &&
+            String(root, "product") == "Open WebUI"
                 ? "" : null, cancellation);
         var agentProbe = ProbeAsync(agentPort, "/health", root => String(root, "status") == "ok" ? "" : null, cancellation);
-        var codexVersion = ExecutableVersionAsync(codex, null, cancellation);
         var inventory = Task.Run(() => ReadModels(modelFolder, cancellation), cancellation);
-        await Task.WhenAll(ollamaProbe, webProbe, agentProbe, codexVersion, inventory).ConfigureAwait(false);
+        await Task.WhenAll(ollamaProbe, webProbe, agentProbe, inventory).ConfigureAwait(false);
         var (modelActivity, modelVersion) = await ollamaProbe.ConfigureAwait(false);
         modelVersion ??= await ExecutableVersionAsync(ollama, localOllama, cancellation).ConfigureAwait(false);
         var (agentActivity, _) = await agentProbe.ConfigureAwait(false);
@@ -51,10 +48,7 @@ internal static partial class EnvironmentStatus
             new("Open WebUI", File.Exists(Path.Combine(webUi, "Scripts", "python.exe")) &&
                 PackagePresent(webUi, "open_webui"), PackageVersion(webUi, "open_webui"),
                 (await webProbe.ConfigureAwait(false)).Activity),
-            new("Open Terminal", File.Exists(Path.Combine(terminal, "Scripts", "open-terminal.exe")),
-                PackageVersion(terminal, "open_terminal"), agentActivity),
-            new("Windows Codex", File.Exists(codex), await codexVersion.ConfigureAwait(false),
-                CodexActivity(codex)),
+            new("Local AI Agent", File.Exists(Path.Combine(python, "Scripts", "python.exe")), desktopVersion, agentActivity),
             new("Python", File.Exists(Path.Combine(python, "Scripts", "python.exe")),
                 PythonVersion(python), "—"),
             new("Microsoft WebView2", webViewVersion is not null, webViewVersion, "—"),
@@ -124,7 +118,10 @@ internal static partial class EnvironmentStatus
         deadline.CancelAfter(TimeSpan.FromSeconds(4));
         var start = new ProcessStartInfo(path, "--version")
         {
-            UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
         };
         if (ollamaHost is not null) start.Environment["OLLAMA_HOST"] = ollamaHost;
         try

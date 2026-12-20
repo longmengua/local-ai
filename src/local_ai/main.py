@@ -89,6 +89,8 @@ def create_app(settings: Settings | None = None, provider: Provider | None = Non
 
     @app.middleware("http")
     async def request_id(request: Request, call_next: Any) -> Response:
+        if os.environ.get("LOCAL_AI_DESKTOP_ACCESS") and request.url.path.rstrip("/") in {"/api/v1/chat", "/api/v1/chat/stream"}:
+            return JSONResponse({"detail": "Desktop chat requires the Open WebUI Agent Pipe"}, status_code=403)
         incoming = request.headers.get("x-request-id", "")
         identifier = incoming if re.fullmatch(r"[0-9a-f]{32}", incoming) else uuid.uuid4().hex
         request.state.request_id = identifier

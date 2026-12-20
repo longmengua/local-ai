@@ -20,6 +20,10 @@ $runtime = Join-Path $backend '.runtime'
 New-Item -ItemType Directory -Path $runtime -Force | Out-Null
 Copy-Item -LiteralPath (Join-Path $root 'desktop/Backend.ps1') -Destination $backend
 Copy-Item -LiteralPath (Join-Path $root 'src') -Destination $backend -Recurse
+$launcherFolder = Join-Path $backend 'scripts/windows'
+New-Item -ItemType Directory -Force $launcherFolder | Out-Null
+Copy-Item -LiteralPath (Join-Path $root 'scripts/windows/start_engineering_webui.py') -Destination $launcherFolder
+New-Item -ItemType Junction -Path (Join-Path $runtime 'open-webui-venv') -Target (Join-Path $installed 'open-webui-venv') | Out-Null
 New-Item -ItemType Junction -Path (Join-Path $runtime 'ollama') -Target (Join-Path $installed 'ollama') | Out-Null
 New-Item -ItemType Junction -Path (Join-Path $backend '.venv') -Target (Join-Path $root '.venv') | Out-Null
 [IO.File]::WriteAllText((Join-Path $runtime 'desktop-setup-v1'), 'ready')
