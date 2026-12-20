@@ -2,9 +2,9 @@ name: Windows desktop
 
 on:
   push:
-    branches: [master, refactor/native-desktop-runtime]
+    branches: [main]
   pull_request:
-    branches: [master]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
