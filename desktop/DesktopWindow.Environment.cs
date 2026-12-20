@@ -121,8 +121,11 @@ internal sealed partial class DesktopWindow
                     {
                         var chip = new Panel
                         {
-                            AccessibleName = value, Dock = DockStyle.Fill, Height = LogicalToDeviceUnits(36),
-                            BackColor = background, Margin = new Padding(0, 0, 1, 1)
+                            AccessibleName = value,
+                            Dock = DockStyle.Fill,
+                            Height = LogicalToDeviceUnits(36),
+                            BackColor = background,
+                            Margin = new Padding(0, 0, 1, 1)
                         };
                         chip.Paint += (_, args) =>
                         {
@@ -144,10 +147,16 @@ internal sealed partial class DesktopWindow
                     }
                     var label = new Label
                     {
-                        Text = value, AccessibleName = value, AutoEllipsis = true,
-                        Dock = DockStyle.Fill, Height = LogicalToDeviceUnits(36), Margin = new Padding(0, 0, 1, 1),
-                        Padding = new Padding(10, 0, 5, 0), TextAlign = ContentAlignment.MiddleLeft,
-                        BackColor = background, ForeColor = column == 0 || index == 0 ? Ink : Muted
+                        Text = value,
+                        AccessibleName = value,
+                        AutoEllipsis = true,
+                        Dock = DockStyle.Fill,
+                        Height = LogicalToDeviceUnits(36),
+                        Margin = new Padding(0, 0, 1, 1),
+                        Padding = new Padding(10, 0, 5, 0),
+                        TextAlign = ContentAlignment.MiddleLeft,
+                        BackColor = background,
+                        ForeColor = column == 0 || index == 0 ? Ink : Muted
                     };
                     grid.Controls.Add(label, column, index);
                 }
